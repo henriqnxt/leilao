@@ -3,6 +3,7 @@ import { bandeira, escala, ROTULOS, stats as statsDe } from '../data/jogadores.j
 import { useFoto } from '../lib/fotos.js';
 
 const NOME_MODO = { br: 'Brasileirão', eu: '5 Grandes Ligas', wc: 'Copa do Mundo' };
+const FITA = { ...NOME_MODO, lib: 'Libertadores', ucl: 'Champions League' };
 const CAMISA = { br: ['#178a4c', '#f6cf6a'], eu: ['#2852b8', '#e8f0ff'], wc: ['#a01d2e', '#ffd77a'] };
 
 export function raridade(j, mostrar) {
@@ -11,7 +12,8 @@ export function raridade(j, mostrar) {
   return e >= 91 ? "elite" : e >= 79 ? "" : "comum";
 }
 
-export function Emblema({ modo }) {
+export function Emblema({ modo: m0 }) {
+  const modo = { ucl: 'eu', lib: 'br', lendas: 'wc', mix: 'eu' }[m0] || m0;
   if (modo === 'eu') {
     return (
       <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -40,6 +42,13 @@ export function Emblema({ modo }) {
   );
 }
 
+// Libertadores usa o visual do Brasileirão; Champions, o das Ligas
+const TEMA = { lib: 'br', ucl: 'eu' };
+const temaDe = (modo, j) => {
+  const m = NOME_MODO[modo] ? modo : (j && j.modo) || 'br';
+  return TEMA[m] || m;
+};
+
 function Silhueta({ modo, numero }) {
   const [a, b] = CAMISA[modo] || CAMISA.br;
   return (
@@ -58,7 +67,8 @@ function Silhueta({ modo, numero }) {
   );
 }
 
-export function FotoCarta({ j, modo }) {
+export function FotoCarta({ j, modo: m0 }) {
+  const modo = temaDe(m0, j);
   const url = useFoto(j && j.misterio ? null : j);
   const [quebrou, setQuebrou] = useState('');
   const mostrar = url && quebrou !== url && !(j && j.misterio);
@@ -74,7 +84,8 @@ export function FotoCarta({ j, modo }) {
 }
 
 // Carta completa (leilão, capa). "mostrarStats" falso esconde nota, stats e raridade.
-function Carta({ j, modo, mostrarStats = true, lote, estilo, refCarta }) {
+function Carta({ j, modo: m0, mostrarStats = true, lote, estilo, refCarta }) {
+  const modo = temaDe(m0, j);
   const r = raridade(j, mostrarStats);
   const goleiro = j.pos === 'GOL';
   const valores = statsDe(j);
@@ -90,7 +101,7 @@ function Carta({ j, modo, mostrarStats = true, lote, estilo, refCarta }) {
       </div>
       <FotoCarta j={j} modo={modo} />
       <div className="c-info">
-        <div className="c-fita">{NOME_MODO[modo]}</div>
+        <div className="c-fita">{FITA[j.modo] || NOME_MODO[modo]}</div>
         <div className="c-esq">
           <div className="c-nota">{mostrarStats ? j.nota : '??'}</div>
           <div className="c-pos">{j.pos}</div>
@@ -143,7 +154,8 @@ export function Verso({ modo }) {
 }
 
 // Carta pequena do campinho: só moldura, foto, nota e posição.
-export function CartaMini({ j, modo, mostrarStats }) {
+export function CartaMini({ j, modo: m0, mostrarStats }) {
+  const modo = temaDe(m0, j);
   return (
     <div className={`carta ${modo} ${raridade(j, mostrarStats)}`}>
       <div className="moldura forma" />
