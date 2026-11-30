@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { EM_CAMPO, FORMATOS, MAX_TECNICOS, MIN_TECNICOS } from '../engine/state.js';
 import { MODOS } from '../data/jogadores.js';
-import { tamanhoDoPote } from '../engine/auction.js';
+import { RITMOS, tamanhoDoPote } from '../engine/auction.js';
 import Topo, { AvisoRede } from '../components/Topo.jsx';
 import { Emblema } from '../components/Carta.jsx';
 
@@ -98,6 +98,34 @@ export default function Lobby({ estado, online, eu, souHost, conexao, enviar, ao
                 ))}
               </div>
             </div>
+            <div>
+              <span className="sobre">Ritmo do leilão</span>
+              <div className="seg" style={{ marginTop: 8 }}>
+                {Object.entries(RITMOS).map(([id, r]) => (
+                  <button key={id} type="button" aria-pressed={(config.ritmo || 'normal') === id} disabled={!souHost} onClick={() => config_({ ritmo: id })}>
+                    {r.nome}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section className={`painel kings-toggle ${config.kings ? 'on' : ''}`}>
+            <div className="kt-topo">
+              <div>
+                <span className="sobre">Regras malucas</span>
+                <h3>Kings League</h3>
+              </div>
+              <button type="button" className="chave" role="switch" aria-checked={!!config.kings} disabled={!souHost} onClick={() => config_({ kings: !config.kings })}>
+                <i />
+              </button>
+            </div>
+            <ul>
+              <li><b>Carta secreta</b> para cada técnico em cada jogo: gol dobro, pênalti, VAR, tirar um craque rival ou roubar a carta dele.</li>
+              <li><b>O dado</b> no minuto 80: sorteia de 1 contra 1 até 6 contra 6.</li>
+              <li><b>Gol vale 2</b> nos minutos finais.</li>
+              <li><b>Shootout</b> no lugar dos pênaltis: 1 contra 1 saindo do meio-campo.</li>
+            </ul>
           </section>
           <p className="nota-rodape" style={{ textAlign: 'left' }}>
             {config.stats
@@ -162,7 +190,7 @@ export default function Lobby({ estado, online, eu, souHost, conexao, enviar, ao
               </button>
             )}
             <p className="dica" style={{ textAlign: 'left', marginTop: 10 }}>
-              Nesta partida entram cerca de <b style={{ color: 'var(--chalk)' }}>{tamanhoDoPote(tecnicos.length, config.emCampo)} jogadores</b> no leilão, sorteados do modo
+              Nesta partida entram cerca de <b style={{ color: 'var(--chalk)' }}>{tamanhoDoPote(tecnicos.length, config.emCampo, config.ritmo)} jogadores</b> no leilão, sorteados do modo
               escolhido. Muda com o número de técnicos e o tamanho do time, então nem todo craque aparece.
             </p>
           </section>

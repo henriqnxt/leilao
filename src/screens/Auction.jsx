@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { INTRO, TEMPO_INICIAL, cabe, formacaoCabe, lanceMaximo } from '../engine/auction.js';
+import { RITMOS, cabe, formacaoCabe, lanceMaximo } from '../engine/auction.js';
 import { formacoes } from '../engine/formations.js';
 import { bandeira, escala, jogador, PAISES } from '../data/jogadores.js';
 import { NOME_POS, NOME_SETOR, SETOR } from '../engine/posicoes.js';
@@ -21,10 +21,10 @@ function useAgora(ms = 100) {
   return agora;
 }
 
-function Walkout({ j, modo, inicio, mostrarStats, aoPular }) {
+function Walkout({ j, modo, inicio, dur = 2800, mostrarStats, aoPular }) {
   const agora = useAgora(80);
   const passou = agora - inicio;
-  const passo = passou < 250 ? 0 : passou < 1050 ? 1 : passou < 1850 ? 2 : 3;
+  const passo = passou < dur * 0.09 ? 0 : passou < dur * 0.375 ? 1 : passou < dur * 0.66 ? 2 : 3;
   const ultimo = useRef(-1);
   useEffect(() => {
     if (passo !== ultimo.current && passo > 0) som(passo === 3 && mostrarStats && escala(j) >= 88 ? 'bum' : 'tique');
@@ -183,7 +183,7 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
   else if (maximo <= L.lance && !L.batido) dica = `Seu lance máximo é R$ ${maximo}: precisa sobrar R$ 1 para cada vaga que falta.`;
 
   const corRel = seg <= 3 ? 'var(--live)' : seg <= 6 ? 'var(--gold)' : 'var(--ok)';
-  const fracao = naIntro ? 1 : restaMs / TEMPO_INICIAL;
+  const fracao = naIntro ? 1 : restaMs / (L.ritmo || RITMOS.classico).tempo;
   const marcha = historico
     .slice(0, 3)
     .map((h) => `${nome(h.id)} R$ ${h.valor}`)
@@ -192,7 +192,7 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
   return (
     <main className="pagina">
       {naIntro && pulou !== L.i && (
-        <Walkout key={L.i} j={j} modo={modo} inicio={inicio - INTRO} mostrarStats={mostrar} aoPular={() => setPulou(L.i)} />
+        <Walkout key={L.i} j={j} modo={modo} inicio={inicio - (L.ritmo || RITMOS.classico).intro} dur={(L.ritmo || RITMOS.classico).intro} mostrarStats={mostrar} aoPular={() => setPulou(L.i)} />
       )}
       <Topo>
         <span className="chip">

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import AoVivo, { duracaoDe } from '../components/AoVivo.jsx';
 import { classificacao, classificados, forca, nomeDoProximo, pendentes } from '../engine/campeonato.js';
 import Penaltis from '../components/Penaltis.jsx';
+import { CARTAS, cartasDisponiveis } from '../engine/kings.js';
+import { DURACAO } from '../engine/campeonato.js';
 import PainelTatica from '../components/PainelTatica.jsx';
 import { confete, som } from '../lib/efeitos.js';
 import Topo, { AvisoRede } from '../components/Topo.jsx';
@@ -101,6 +103,11 @@ export default function Campeonato({ estado, eu, souHost, conexao, enviar, desvi
         .sort((x, y) => Number(y.g.a === eu.id || y.g.b === eu.id) - Number(x.g.a === eu.id || x.g.b === eu.id));
   const esperandoPen = pend.length > 0;
   const noJogoAoVivo = aoVivo && passoAo.jogos.some((g) => !g.folga && (g.a === eu.id || g.b === eu.id));
+  // regras Kings: minha carta secreta no jogo ao vivo
+  const meuJogoAo = noJogoAoVivo ? passoAo.jogos.find((g) => !g.folga && (g.a === eu.id || g.b === eu.id)) : null;
+  const minutoAo = aoVivo ? Math.floor(((agora - inicioAo) / DURACAO) * 90) : -1;
+  const minhasCartas = meuJogoAo && estado.config.kings ? cartasDisponiveis(meuJogoAo, eu.id, minutoAo) : [];
+  const [usando, setUsando] = useState(null);
 
   const avisou = useRef(false);
   useEffect(() => {
@@ -166,6 +173,36 @@ export default function Campeonato({ estado, eu, souHost, conexao, enviar, desvi
       <div className="duas">
         <div className="coluna">
           {aoVivo && <AoVivo key={ao.passo} passo={passoAo} inicio={inicioAo} estado={estado} eu={eu} nome={nome} cor={cor} />}
+          {noJogoAoVivo && estado.config.kings && (
+            <section className="minhas-cartas">
+              <span className="sobre">Sua carta secreta</span>
+              {minhasCartas.length === 0 ? (
+                <p className="dica" style={{ textAlign: 'left' }}>Você já usou sua carta neste jogo.</p>
+              ) : (
+                <div className="cartas-k">
+                  {minhasCartas.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className={`carta-kings mini ${usando === c ? 'usando' : ''}`}
+                      disabled={minutoAo < 1 || minutoAo >= 89}
+                      onClick={() => {
+                        setUsando(c);
+                        enviar({ tipo: 'carta', carta: c });
+                        som('lance');
+                        setTimeout(() => setUsando(null), 1500);
+                      }}
+                    >
+                      <i>{CARTAS[c].icone}</i>
+                      <b>{CARTAS[c].nome}</b>
+                      <small>{CARTAS[c].texto}</small>
+                      <span className="usar">Usar agora</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
           {noJogoAoVivo && (
             <>
               <button type="button" className="btn ouro" onClick={() => setMudando((m) => !m)}>
