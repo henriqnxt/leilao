@@ -3,6 +3,8 @@ import AoVivo, { duracaoDe } from '../components/AoVivo.jsx';
 import { classificacao, classificados, forca, nomeDoProximo, pendentes } from '../engine/campeonato.js';
 import Penaltis from '../components/Penaltis.jsx';
 import Reacoes from '../components/Reacoes.jsx';
+import Banco from '../components/Banco.jsx';
+import { craqueDoJogo, premios } from '../engine/notas.js';
 import { CARTAS, cartasDisponiveis } from '../engine/kings.js';
 import { DURACAO } from '../engine/campeonato.js';
 import PainelTatica from '../components/PainelTatica.jsx';
@@ -10,7 +12,7 @@ import { confete, som } from '../lib/efeitos.js';
 import Topo, { AvisoRede } from '../components/Topo.jsx';
 import { CORES_TEC } from './Lobby.jsx';
 
-function Jogo({ g, nome }) {
+function Jogo({ g, nome, estado }) {
   if (g.folga) {
     return (
       <div className="jogo">
@@ -41,6 +43,14 @@ function Jogo({ g, nome }) {
           {g.penPendente ? ' — Pênaltis em andamento' : ''}
         </div>
       )}
+      {estado && (() => {
+        const c = craqueDoJogo(estado, g);
+        return c ? (
+          <div className="craque">
+            <span>Craque do jogo</span> <b>{c.nome}</b> <i>{c.nota.toFixed(1)}</i> <small>{nome(c.t)}</small>
+          </div>
+        ) : null;
+      })()}
     </div>
   );
 }
@@ -148,6 +158,35 @@ export default function Campeonato({ estado, eu, souHost, conexao, enviar, desvi
           <span className="sobre">Campeão</span>
           <b>{nome(camp.campeao)}</b>
           <span style={{ color: 'var(--mute)' }}>{camp.campeao === eu.id ? 'É você! Pode zoar o grupo.' : 'Parabéns pro campeão.'}</span>
+          {(() => {
+            const p = premios(estado);
+            if (!p) return null;
+            return (
+              <div className="premios">
+                {p.artilheiro && (
+                  <div>
+                    <small>Artilheiro</small>
+                    <b>{p.artilheiro.nome}</b>
+                    <span>{p.artilheiro.gols} gols · {nome(p.artilheiro.t)}</span>
+                  </div>
+                )}
+                {p.craque && (
+                  <div>
+                    <small>Craque do campeonato</small>
+                    <b>{p.craque.nome}</b>
+                    <span>média {p.craque.media.toFixed(1)} · {nome(p.craque.t)}</span>
+                  </div>
+                )}
+                {p.goleiro && (
+                  <div>
+                    <small>Luva de ouro</small>
+                    <b>{p.goleiro.nome}</b>
+                    <span>média {p.goleiro.media.toFixed(1)} · {nome(p.goleiro.t)}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </section>
       ) : (
         <div>
@@ -212,17 +251,19 @@ export default function Campeonato({ estado, eu, souHost, conexao, enviar, desvi
                 <small>vale para o resto do jogo</small>
               </button>
               {mudando && <PainelTatica estado={estado} eu={eu} enviar={enviar} titulo="Mudança com o jogo rolando" comInstrucoes={false} />}
+              {mudando && <Banco estado={estado} eu={eu} enviar={enviar} aoVivo />}
             </>
           )}
           {naTela.map((p) => (
             <Penaltis key={`${p.passo}:${p.jogo}`} g={p.g} passo={p.passo} jogo={p.jogo} eu={eu} nome={nome} cor={cor} enviar={enviar} souHost={souHost} destaque={p.g.a === eu.id || p.g.b === eu.id} />
           ))}
           {!aoVivo && !acabou && !esperandoPen && proximo && <PainelTatica estado={estado} eu={eu} enviar={enviar} titulo={`Seu time para: ${proximo}`} />}
+          {!aoVivo && !acabou && !esperandoPen && proximo && <Banco estado={estado} eu={eu} enviar={enviar} />}
           {[...vistos].reverse().map((p) => (
             <section className="painel" key={p.nome}>
               <span className="sobre">{p.nome}</span>
               {p.jogos.map((g, k) => (
-                <Jogo key={k} g={g} nome={nome} />
+                <Jogo key={k} g={g} nome={nome} estado={estado} />
               ))}
             </section>
           ))}
