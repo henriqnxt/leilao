@@ -152,6 +152,7 @@ export function iniciarLeilao(s, agora) {
     times[t.id] = { caixa: CAIXA, formacao, vagas: Array(emCampo).fill(null), pagos: {} };
   });
   const R = ritmoDe(s);
+  if (s.config.tipo === 'draft') return iniciarDraft(s, times, agora);
   const fila = sortearPote(modo, s.tecnicos.length, emCampo, s.recentes && s.recentes.modo === modo ? s.recentes.ids : [], R.folga);
   // surpresas: carta misteriosa (nome escondido até o martelo) e lote duplo (2 pelo preço de 1)
   const misterio = [];
@@ -164,6 +165,77 @@ export function iniciarLeilao(s, agora) {
     else if (x < 0.17 && fora.length) duplas[i] = fora.pop();
   });
   return { ...s, fase: 'leilao', times, recentes: { modo, ids: fila }, leilao: lote({ fila, ritmo: R, misterio, duplas }, 0, agora) };
+}
+
+// ===== Draft: sem dinheiro, cada um escolhe na sua vez (ordem em cobrinha) =====
+export const TEMPO_DRAFT = 15000;
+function iniciarDraft(s, times, agora) {
+  const { emCampo, modo } = s.config;
+  const fila = sortearPote(modo, s.tecnicos.length, emCampo, s.recentes && s.recentes.modo === modo ? s.recentes.ids : [], 1);
+  const ordem = embaralhar(s.tecnicos.map((t) => t.id));
+  const L = { draft: true, fila, ordem, pick: 0, escolhidos: [], inicioVez: agora, fim: agora + TEMPO_DRAFT, i: 0, lance: 0, lider: null, passaram: [], batido: null };
+  return pularCheios({ ...s, fase: 'leilao', times, recentes: { modo, ids: fila }, leilao: L }, agora);
+}
+
+export function vezDoDraft(L) {
+  const n = L.ordem.length;
+  const r = Math.floor(L.pick / n);
+  const k = L.pick % n;
+  return L.ordem[r % 2 === 0 ? k : n - 1 - k];
+}
+
+export const disponiveisDraft = (s) => s.leilao.fila.filter((id) => !s.leilao.escolhidos.includes(id));
+
+function melhorEscolha(s, tid) {
+  const t = s.times[tid];
+  const posicoes = posicoesDo(s, t);
+  let melhor = null;
+  let nota = -1;
+  disponiveisDraft(s).forEach((id) => {
+    const j = jogador(id);
+    const k = melhorVaga(t.vagas, posicoes, j.pos);
+    if (k < 0) return;
+    const v = escala(j) * rendimento(j.pos, posicoes[k], posicoes.length) + (sorte(`${tid}:${id}:d`) - 0.5) * 4;
+    if (v > nota) {
+      nota = v;
+      melhor = id;
+    }
+  });
+  return melhor;
+}
+
+// pula quem já fechou o time; encerra quando todo mundo fechou ou acabou o pote
+function pularCheios(s, agora) {
+  let L = s.leilao;
+  const cheio = (tid) => !s.times[tid].vagas.includes(null);
+  for (let k = 0; k < L.ordem.length * 2 && cheio(vezDoDraft(L)); k += 1) L = { ...L, pick: L.pick + 1 };
+  const todos = L.ordem.every(cheio);
+  const s2 = { ...s, leilao: { ...L, inicioVez: agora, fim: agora + TEMPO_DRAFT } };
+  if (todos || !L.ordem.some((tid) => !cheio(tid) && melhorEscolha(s2, tid))) return encerrar(s2);
+  return s2;
+}
+
+export function escolherDraft(s, tid, id, agora) {
+  const L = s.leilao;
+  if (!L || !L.draft || s.fase !== 'leilao' || vezDoDraft(L) !== tid) return s;
+  if (!disponiveisDraft(s).includes(id) || !cabe(s, tid, id)) return s;
+  const t = s.times[tid];
+  const vagas = colocar(t.vagas, posicoesDo(s, t), id);
+  const times = { ...s.times, [tid]: { ...t, vagas, pagos: { ...t.pagos, [id]: 0 } } };
+  const novoL = { ...L, escolhidos: [...L.escolhidos, id], pick: L.pick + 1, ultimo: { tid, id, quando: agora } };
+  return pularCheios({ ...s, times, leilao: novoL }, agora);
+}
+
+function avancarDraft(s, agora) {
+  const L = s.leilao;
+  const tid = vezDoDraft(L);
+  const ehBot = (s.tecnicos.find((t) => t.id === tid) || {}).bot;
+  if (agora >= L.fim || (ehBot && agora >= L.inicioVez + 1400)) {
+    const id = melhorEscolha(s, tid);
+    if (!id) return pularCheios({ ...s, leilao: { ...L, pick: L.pick + 1 } }, agora);
+    return escolherDraft(s, tid, id, agora);
+  }
+  return s;
 }
 
 // ===== Bots =====
@@ -195,7 +267,7 @@ function precoMaximo(s, botId, id) {
 }
 
 export function botsAgem(s, agora) {
-  if (!s || s.fase !== 'leilao') return s;
+  if (!s || s.fase !== 'leilao' || s.leilao.draft) return s;
   const L = s.leilao;
   if (L.batido || agora < L.inicio) return s;
   const id = L.fila[L.i];
@@ -244,8 +316,9 @@ function encerrar(s) {
   const sobra = embaralhar(s.leilao.fila.filter((id) => !vendidos.has(id)));
   const resto = embaralhar(idsDoModo(s.config.modo).filter((id) => !vendidos.has(id) && !sobra.includes(id)));
   // em sala muito cheia, se faltar alguém do modo, vem de outra competição (sempre jogador real)
-  const outros = embaralhar(['br', 'eu', 'wc'].filter((m) => m !== s.config.modo).flatMap((m) => idsDoModo(m)));
-  const livres = [...sobra, ...resto, ...outros];
+  const outros = embaralhar(['br', 'eu', 'wc', 'lib', 'ucl'].filter((m) => m !== s.config.modo).flatMap((m) => idsDoModo(m)));
+  // sem repetir ninguém (nos modos misturados o mesmo jogador aparece em mais de uma lista)
+  const livres = [...new Set([...sobra, ...resto, ...outros])].filter((id) => !vendidos.has(id));
   const times = {};
   Object.entries(s.times).forEach(([id, t]) => {
     const posicoes = posicoesDo(s, t);
@@ -258,7 +331,7 @@ function encerrar(s) {
       const j = i >= 0 ? i : livres.findIndex((pid) => rendimento(jogador(pid).pos, posicoes[k], posicoes.length) > 0);
       if (j < 0) return `base-${posicoes[k]}`;
       const [pid] = livres.splice(j, 1);
-      const preco = Math.min(1, caixa);
+      const preco = s.leilao.draft ? 0 : Math.min(1, caixa);
       caixa -= preco;
       pagos[pid] = preco;
       completados[pid] = true;
@@ -308,6 +381,7 @@ function proximoLote(s, agora) {
 export function avancar(s, agora) {
   if (!s || s.fase !== 'leilao') return s;
   const L = s.leilao;
+  if (L.draft) return avancarDraft(s, agora);
 
   if (L.batido) return agora >= L.proximoEm ? proximoLote(s, agora) : s;
   if (agora < L.inicio) return s;
@@ -424,5 +498,5 @@ export function ajustarRelogio(s, desvio) {
   if (!s || !s.leilao || !desvio) return s;
   const L = s.leilao;
   const mover = (v) => (v == null ? null : v + desvio);
-  return { ...s, leilao: { ...L, inicio: mover(L.inicio), fim: mover(L.fim), proximoEm: mover(L.proximoEm) } };
+  return { ...s, leilao: { ...L, inicio: mover(L.inicio), fim: mover(L.fim), proximoEm: mover(L.proximoEm), inicioVez: mover(L.inicioVez) } };
 }

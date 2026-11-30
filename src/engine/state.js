@@ -1,6 +1,6 @@
 // Regras da sala. Funções puras: recebem o estado e uma ação, devolvem o novo estado.
 // Só o host roda isto "valendo"; os outros recebem o resultado pronto.
-import { iniciarLeilao, reduzirLeilao, RITMOS } from './auction.js';
+import { escolherDraft, iniciarLeilao, reduzirLeilao, RITMOS } from './auction.js';
 import { propor, reagir, responder } from './extras.js';
 import { jogarProximo, jogarTudo, montarCampeonato, penalti, reSimular, usarCarta } from './campeonato.js';
 
@@ -9,7 +9,7 @@ export const MIN_TECNICOS = 2; // conta bots: dá para jogar sozinho contra bots
 
 const NOMES_BOT = ['Telê Bot', 'Felipão Bot', 'Zagallo Bot', 'Muricy Bot', 'Tite Bot', 'Luxa Bot', 'Abel Bot', 'Mano Bot', 'Cuca Bot', 'Renato Bot', 'Parreira Bot', 'Dorival Bot', 'Jesus Bot', 'Sampaoli Bot', 'Diniz Bot'];
 
-export const MODOS_IDS = ['br', 'eu', 'wc'];
+export const MODOS_IDS = ['br', 'eu', 'wc', 'lib', 'ucl', 'lendas', 'mix'];
 
 export const STATS = [
   { id: true, nome: 'Stats visíveis' },
@@ -103,7 +103,8 @@ export function reduzir(s, a) {
       if (vale(FORMATOS, a.formato)) c.formato = a.formato;
       if (RITMOS[a.ritmo]) c.ritmo = a.ritmo;
       if (typeof a.kings === 'boolean') c.kings = a.kings;
-      if (['modo', 'stats', 'emCampo', 'formato', 'ritmo', 'kings'].every((k) => c[k] === s.config[k])) return s;
+      if (a.tipoLeilao === 'leilao' || a.tipoLeilao === 'draft') c.tipo = a.tipoLeilao;
+      if (['modo', 'stats', 'emCampo', 'formato', 'ritmo', 'kings', 'tipo'].every((k) => c[k] === s.config[k])) return s;
       return { ...s, config: c };
     }
 
@@ -136,6 +137,9 @@ export function reduzir(s, a) {
       return usarCarta(s, a.de, a.carta, a.agora || Date.now());
     }
 
+    case 'escolher':
+      return escolherDraft(s, a.de, a.id, a.agora || Date.now());
+
     case 'reacao':
       return reagir(s, a.de, a.e, a.agora || Date.now());
 
@@ -153,6 +157,12 @@ export function reduzir(s, a) {
     case 'reiniciar': {
       if (!souHost || s.fase === 'lobby') return s;
       const { times, leilao, camp, reacoes, propostas, ...resto } = s;
+      // guarda o campeão no ranking da galera
+      if (camp && camp.campeao) {
+        const dono = s.tecnicos.find((t) => t.id === camp.campeao);
+        const caro = Object.values(times || {}).flatMap((t) => Object.entries(t.pagos || {})).sort((x, y) => y[1] - x[1])[0];
+        resto.historico = [...(s.historico || []), { campeao: dono ? dono.nome : '?', bot: !!(dono && dono.bot), modo: s.config.modo, quando: a.agora || Date.now(), caro: caro ? { id: caro[0], valor: caro[1] } : null }].slice(-50);
+      }
       return { ...resto, fase: 'lobby' };
     }
 
