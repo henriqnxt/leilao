@@ -1,12 +1,18 @@
 import brasileirao from './brasileirao.js';
 import ligas from './ligas.js';
 import copas from './copas.js';
+import libertadores from './libertadores.js';
+import champions from './champions.js';
 import { SETOR } from '../engine/posicoes.js';
 
 export const MODOS = [
   { id: 'br', nome: 'Brasileirão', regra: 'Geral só pela temporada no Brasileirão', texto: 'Temporadas de 2000 até hoje.' },
   { id: 'eu', nome: '5 Grandes Ligas', regra: 'Geral só pela temporada na liga', texto: 'Premier League, La Liga, Serie A, Bundesliga e Ligue 1.' },
   { id: 'wc', nome: 'Copa do Mundo', regra: 'Geral só pelo que jogou em Copas', texto: 'Todas as Copas, com mais cartas de 2002 para cá.' },
+  { id: 'lib', nome: 'Libertadores', regra: 'Geral só pela campanha na Libertadores', texto: 'Os campeões e craques da Glória Eterna.' },
+  { id: 'ucl', nome: 'Champions League', regra: 'Geral só pela campanha na Champions', texto: 'As noites europeias: campeões e lendas da Champions.' },
+  { id: 'lendas', nome: 'Só Lendas', regra: 'Os monstros de todos os modos', texto: 'Só as cartas mais fortes de Brasileirão, Ligas e Copas, misturadas.' },
+  { id: 'mix', nome: 'Mistureba', regra: 'Tudo junto, do Avaí ao Real Madrid', texto: 'Todos os jogadores de todos os modos no mesmo pote.' },
 ];
 
 export const LIGAS = { PL: 'Premier League', LL: 'La Liga', SA: 'Serie A', BL: 'Bundesliga', L1: 'Ligue 1' };
@@ -23,7 +29,7 @@ export const PAISES = {
 };
 
 const mapa = new Map();
-const porModo = { br: [], eu: [], wc: [] };
+const porModo = { br: [], eu: [], wc: [], lib: [], ucl: [] };
 
 function add(modo, j) {
   const id = `${modo}${porModo[modo].length}`;
@@ -42,6 +48,13 @@ copas.forEach(([nome, pos, ano, pais, nota, busca]) =>
   add('wc', { nome, pos, nota, pais, clube: PAISES[pais] || pais, comp: `Copa ${ano}`, ano: String(ano), busca: busca || null }),
 );
 
+libertadores.forEach(([nome, pos, ano, clube, nota, pais = 'br', busca]) =>
+  add('lib', { nome, pos, nota, pais, clube, comp: `Libertadores ${ano}`, ano: String(ano), busca: busca || null }),
+);
+champions.forEach(([nome, pos, temp, clube, nota, pais, busca]) =>
+  add('ucl', { nome, pos, nota, pais, clube, comp: `Champions ${temp}`, ano: temp.slice(0, 4), busca: busca || null }),
+);
+
 // Quem não fecha o elenco completa com garotos da base (de graça e fracos).
 Object.keys(SETOR).forEach((pos) =>
   mapa.set(`base-${pos}`, { id: `base-${pos}`, nome: 'Garoto da base', pos, setor: SETOR[pos], nota: 60, pais: null, clube: 'Base', comp: 'Categoria de base', base: true }),
@@ -52,6 +65,9 @@ export function jogador(id) {
 }
 
 export function idsDoModo(modo) {
+  const todos = () => [...porModo.br, ...porModo.eu, ...porModo.wc, ...porModo.lib, ...porModo.ucl];
+  if (modo === 'mix') return todos();
+  if (modo === 'lendas') return todos().filter((id) => escala(mapa.get(id)) >= 86);
   return [...(porModo[modo] || porModo.br)];
 }
 
@@ -89,7 +105,7 @@ export function iniciais(nome) {
 
 // As notas seguem a escala do FIFA de cada competição (Brasileirão vai até ~83, Copa até ~96).
 // "escala" põe todo mundo numa régua comum (60 a 97) para raridade da carta e decisão dos bots.
-const FAIXA = { br: [63, 94], eu: [66, 94], wc: [70, 96] };
+const FAIXA = { br: [63, 94], eu: [66, 94], wc: [70, 96], lib: [70, 94], ucl: [74, 96] };
 export function escala(j) {
   if (!j || j.base) return 55;
   const [lo, hi] = FAIXA[j.modo] || [60, 95];
