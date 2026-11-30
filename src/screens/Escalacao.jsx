@@ -3,6 +3,7 @@ import { formacoes, vagasDa } from '../engine/formations.js';
 import { forca } from '../engine/campeonato.js';
 import { formacaoCabe } from '../engine/auction.js';
 import PainelTatica from '../components/PainelTatica.jsx';
+import Mercado from '../components/Mercado.jsx';
 import { OPCOES, padrao } from '../engine/instrucoes.js';
 import { CORES, notaNaVaga } from '../engine/posicoes.js';
 import { jogador } from '../data/jogadores.js';
@@ -167,6 +168,16 @@ export default function Escalacao({ estado, eu, souHost, conexao, enviar }) {
             </div>
           </section>
           <PainelTatica estado={estado} eu={eu} enviar={enviar} comFormacao={false} comInstrucoes={false} />
+          {tecnicos.length > 1 && (
+            <Mercado
+              estado={estado}
+              eu={eu}
+              enviar={enviar}
+              mostrarStats
+              nome={(id) => (tecnicos.find((t) => t.id === id) || {}).nome || '?'}
+              cor={(id) => CORES_TEC[Math.max(0, tecnicos.findIndex((t) => t.id === id)) % CORES_TEC.length]}
+            />
+          )}
           <section className="painel" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div className="kv">
               <span>Sobrou no caixa</span>

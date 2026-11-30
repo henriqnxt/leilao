@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { RITMOS, cabe, formacaoCabe, lanceMaximo } from '../engine/auction.js';
-import { formacoes } from '../engine/formations.js';
+import { RITMOS, cabeLote, formacaoCabe, maximoLote, segundoDo } from '../engine/auction.js';
+import Reacoes from '../components/Reacoes.jsx';
+import { CartaMini } from '../components/Carta.jsx';
+import { formacoes, vagasDa } from '../engine/formations.js';
 import { bandeira, escala, jogador, PAISES } from '../data/jogadores.js';
 import { NOME_POS, NOME_SETOR, SETOR } from '../engine/posicoes.js';
 import { preCarregar } from '../lib/fotos.js';
@@ -21,7 +23,7 @@ function useAgora(ms = 100) {
   return agora;
 }
 
-function Walkout({ j, modo, inicio, dur = 2800, mostrarStats, aoPular }) {
+function Walkout({ j, modo, inicio, dur = 2800, mostrarStats, aoPular, misterio }) {
   const agora = useAgora(80);
   const passou = agora - inicio;
   const passo = passou < dur * 0.09 ? 0 : passou < dur * 0.375 ? 1 : passou < dur * 0.66 ? 2 : 3;
@@ -36,7 +38,7 @@ function Walkout({ j, modo, inicio, dur = 2800, mostrarStats, aoPular }) {
       <div className="wo wo1">
         <span className="rot">Nacionalidade</span>
         {j.pais && <img src={bandeira(j.pais)} alt={PAISES[j.pais] || ''} />}
-        <b style={{ font: '800 22px var(--f-display)', textTransform: 'uppercase' }}>{PAISES[j.pais] || ''}</b>
+        <b style={{ font: '800 22px var(--f-display)', textTransform: 'uppercase' }}>{misterio ? '???' : PAISES[j.pais] || ''}</b>
       </div>
       <div className="wo wo2">
         <span className="rot">Posição</span>
@@ -55,12 +57,30 @@ function Walkout({ j, modo, inicio, dur = 2800, mostrarStats, aoPular }) {
   );
 }
 
+// O que o rival ainda precisa comprar (por setor)
+function Precisa({ estado, tid }) {
+  const t = estado.times[tid];
+  const pos = vagasDa(estado.config.emCampo, t.formacao);
+  const falta = {};
+  t.vagas.forEach((v, k) => {
+    if (!v) falta[NOME_SETOR[SETOR[pos[k]]]] = (falta[NOME_SETOR[SETOR[pos[k]]]] || 0) + 1;
+  });
+  const lista = Object.entries(falta);
+  return <p className="dica" style={{ textAlign: 'left', margin: '8px 0' }}>{lista.length ? `Ainda precisa de: ${lista.map(([k, n]) => `${n} ${k.toLowerCase()}`).join(', ')}` : 'Elenco completo.'}</p>;
+}
+
 export default function Auction({ estado, eu, desvio, conexao, enviar }) {
   const agora = useAgora();
   const { leilao: L, times, tecnicos, config } = estado;
   const modo = config.modo;
   const mostrar = config.stats;
-  const j = jogador(L.fila[L.i]);
+  const jReal = jogador(L.fila[L.i]);
+  // carta misteriosa: nome, clube, país e temporada escondidos até o martelo
+  const misterio = (L.misterio || []).includes(L.i) && !L.batido;
+  const j = misterio ? { ...jReal, nome: 'Carta misteriosa', clube: '???', comp: 'Temporada secreta', pais: null, misterio: true } : jReal;
+  const id2 = segundoDo(L);
+  const j2 = id2 ? jogador(id2) : null;
+  const [espiando, setEspiando] = useState(null);
   const meu = times[eu.id];
   const cor = (id) => CORES_TEC[Math.max(0, tecnicos.findIndex((t) => t.id === id)) % CORES_TEC.length];
   const nome = (id) => (tecnicos.find((t) => t.id === id) || {}).nome || 'Alguém';
@@ -70,13 +90,13 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
   const [pulou, setPulou] = useState(-1);
   const restaMs = L.batido || L.fim == null ? 0 : Math.max(0, L.fim + desvio - agora);
   const seg = Math.ceil(restaMs / 1000);
-  const cabeAqui = cabe(estado, eu.id, j.id);
+  const cabeAqui = cabeLote(estado, eu.id);
   const naFrente = L.lider === eu.id;
   const passei = L.passaram.includes(eu.id);
   const comprados = meu.vagas.filter(Boolean).length;
   const vagasLivres = config.emCampo - comprados;
   const aberto = !L.batido && !naIntro && conexao === 'ok';
-  const maximo = lanceMaximo(meu); // sempre sobra R$ 1 para cada vaga que ainda falta
+  const maximo = maximoLote(estado, eu.id); // sempre sobra R$ 1 para cada vaga que ainda falta
   const posso = (v) => aberto && !naFrente && !passei && cabeAqui && v > L.lance && v <= maximo;
 
   // histórico local dos lances deste lote + plaquinhas
@@ -192,7 +212,7 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
   return (
     <main className="pagina">
       {naIntro && pulou !== L.i && (
-        <Walkout key={L.i} j={j} modo={modo} inicio={inicio - (L.ritmo || RITMOS.classico).intro} dur={(L.ritmo || RITMOS.classico).intro} mostrarStats={mostrar} aoPular={() => setPulou(L.i)} />
+        <Walkout key={L.i} j={j} modo={modo} misterio={misterio} inicio={inicio - (L.ritmo || RITMOS.classico).intro} dur={(L.ritmo || RITMOS.classico).intro} mostrarStats={mostrar} aoPular={() => setPulou(L.i)} />
       )}
       <Topo>
         <span className="chip">
@@ -225,7 +245,7 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
           const lid = t.id === L.lider && !L.batido;
           const pas = L.passaram.includes(t.id) && !L.batido;
           return (
-            <div key={t.id} className={`tec ${lid ? 'lider' : ''} ${pas ? 'passou' : ''}`} style={{ '--c': cor(t.id) }}>
+            <div key={t.id} role="button" tabIndex={0} onClick={() => setEspiando(t.id)} className={`tec ${lid ? 'lider' : ''} ${pas ? 'passou' : ''}`} style={{ '--c': cor(t.id) }}>
               <span className="av">{t.nome[0].toUpperCase()}</span>
               <div className="meta">
                 <div className="nm">
@@ -261,6 +281,10 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
           <div className="lote-topo">
             <div className="palco" ref={palco} style={{ '--brilho': BRILHO[modo] }} onPointerMove={mover} onPointerLeave={soltar}>
               <div className="facho" />
+              <div className="bug-tv">
+                <i />
+                AO VIVO <b>LOTE {String(L.i + 1).padStart(2, '0')}</b>
+              </div>
               <div className="chao" />
               <div className={`vira ${naIntro ? 'costas' : ''}`}>
                 <div className="face">
@@ -270,6 +294,16 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
                   <Verso modo={modo} />
                 </div>
               </div>
+              {misterio && <div className="selo-lote misterio">Carta misteriosa</div>}
+              {j2 && <div className="selo-lote duplo">Lote duplo · 2 por 1</div>}
+              {j2 && !naIntro && (
+                <div className="carta-extra">
+                  <CartaMini j={j2} modo={modo} mostrarStats={mostrar} />
+                  <span>
+                    + {j2.nome} <small>{j2.pos}{mostrar ? ` · ${j2.nota}` : ''}</small>
+                  </span>
+                </div>
+              )}
               {L.batido && (
                 <div className="vendido">
                   {L.batido.por ? (
@@ -292,8 +326,13 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
               <div>
                 <div className="j-nome">{j.nome}</div>
                 <div className="j-meta">
-                  {NOME_POS[j.pos]} · {j.clube} · {j.comp}
+                  {misterio ? `${NOME_POS[j.pos]} · só a posição aparece até o martelo` : `${NOME_POS[j.pos]} · ${j.clube} · ${j.comp}`}
                 </div>
+                {j2 && (
+                  <div className="j-meta" style={{ color: 'var(--gold)' }}>
+                    + {j2.nome} ({NOME_POS[j2.pos]}) vem junto, de graça
+                  </div>
+                )}
                 <div className="j-tags">
                   {j.pais && (
                     <span>
@@ -390,6 +429,27 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
         </section>
       </div>
 
+      <Reacoes estado={estado} eu={eu} enviar={enviar} desvio={desvio} nome={nome} cor={cor} />
+      {espiando && times[espiando] && (
+        <div className="espiar" role="dialog" aria-label="Elenco do rival" onClick={() => setEspiando(null)}>
+          <div className="espiar-caixa" onClick={(e) => e.stopPropagation()}>
+            <div className="espiar-topo" style={{ '--c': cor(espiando) }}>
+              <span className="av">{nome(espiando)[0].toUpperCase()}</span>
+              <div>
+                <b>{nome(espiando)}</b>
+                <span>
+                  R$ {times[espiando].caixa} · {times[espiando].vagas.filter((v) => !v).length} vagas abertas · {times[espiando].formacao}
+                </span>
+              </div>
+              <button type="button" className="mini-btn" onClick={() => setEspiando(null)}>
+                Fechar
+              </button>
+            </div>
+            <Precisa estado={estado} tid={espiando} />
+            <Campo emCampo={config.emCampo} formacao={times[espiando].formacao} vagas={times[espiando].vagas} modo={modo} mostrarStats={mostrar} />
+          </div>
+        </div>
+      )}
       <div className="doca-espaco" />
       <div className="doca">
         <div className="doca-linha">

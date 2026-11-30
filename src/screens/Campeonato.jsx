@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import AoVivo, { duracaoDe } from '../components/AoVivo.jsx';
 import { classificacao, classificados, forca, nomeDoProximo, pendentes } from '../engine/campeonato.js';
 import Penaltis from '../components/Penaltis.jsx';
+import Reacoes from '../components/Reacoes.jsx';
 import { CARTAS, cartasDisponiveis } from '../engine/kings.js';
 import { DURACAO } from '../engine/campeonato.js';
 import PainelTatica from '../components/PainelTatica.jsx';
@@ -173,6 +174,7 @@ export default function Campeonato({ estado, eu, souHost, conexao, enviar, desvi
       <div className="duas">
         <div className="coluna">
           {aoVivo && <AoVivo key={ao.passo} passo={passoAo} inicio={inicioAo} estado={estado} eu={eu} nome={nome} cor={cor} />}
+          <Reacoes estado={estado} eu={eu} enviar={enviar} desvio={desvio} nome={nome} cor={cor} compacto />
           {noJogoAoVivo && estado.config.kings && (
             <section className="minhas-cartas">
               <span className="sobre">Sua carta secreta</span>
