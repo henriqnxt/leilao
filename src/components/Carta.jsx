@@ -59,9 +59,9 @@ function Silhueta({ modo, numero }) {
 }
 
 export function FotoCarta({ j, modo }) {
-  const url = useFoto(j);
+  const url = useFoto(j && j.misterio ? null : j);
   const [quebrou, setQuebrou] = useState('');
-  const mostrar = url && quebrou !== url;
+  const mostrar = url && quebrou !== url && !(j && j.misterio);
   return (
     <div className="c-foto">
       {mostrar ? (
