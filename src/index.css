@@ -702,3 +702,180 @@ details.elenco li { display: flex; align-items: center; gap: 8px; font-size: 13p
 .draft-carta.pode:disabled { opacity: 1; }
 .modo.lib { --a: #6b4a00; --b: #e8c15a; }
 .modo.ucl { --a: #0b1f5e; --b: #cfd8ff; }
+
+/* =====================================================================
+   TEMA "TRANSMISSÃO PREMIUM"
+   Azul-noite de estádio, placas de grafismo em ângulo (como as da TV),
+   tipografia de placar (Big Shoulders) e Barlow no texto.
+   A marca visual: cortes diagonais e faixas listradas nas placas.
+   ===================================================================== */
+:root {
+  --night: #08122e;
+  --placa: #0f2150;
+  --placa-2: #142a63;
+  --chalk: #eef4ff;
+  --mute: #8ea3c8;
+  --line: rgba(160, 190, 255, 0.14);
+  --line-2: rgba(160, 190, 255, 0.26);
+  --gold: #ffc93c;
+  --gold-hi: #ffe9a3;
+  --gold-deep: #a8730c;
+  --live: #ff2e55;
+  --ok: #19c26b;
+  --ciano: #27d3ff;
+  --amber: #ffc93c;
+  --f-display: 'Big Shoulders Display', 'Arial Narrow', Impact, sans-serif;
+  --f-body: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-num: 'Barlow Semi Condensed', 'Barlow', sans-serif;
+  --corte: 14px;
+}
+body { background: var(--night); font-size: 15.5px; letter-spacing: 0.01em; }
+.grao { opacity: 0.035; }
+
+/* Placas: canto cortado em diagonal + listra de grafismo no topo */
+.painel {
+  position: relative;
+  background: linear-gradient(165deg, rgba(20, 42, 99, 0.86), rgba(9, 20, 50, 0.9) 60%);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  clip-path: polygon(var(--corte) 0, 100% 0, 100% calc(100% - var(--corte)), calc(100% - var(--corte)) 100%, 0 100%, 0 var(--corte));
+  box-shadow: none;
+  backdrop-filter: blur(12px);
+}
+.painel::before {
+  content: ''; position: absolute; left: var(--corte); right: 0; top: 0; height: 3px;
+  background: repeating-linear-gradient(115deg, var(--ciano) 0 10px, transparent 10px 16px);
+  opacity: 0.55; pointer-events: none;
+}
+
+/* Rótulo de seção: aba de TV, em caixa normal, com barrinha colorida */
+.sobre {
+  display: inline-flex; align-items: center; gap: 8px;
+  font: 700 13.5px/1.2 var(--f-num); letter-spacing: 0.02em; text-transform: none; color: var(--chalk);
+}
+.sobre::before { content: ''; width: 4px; height: 14px; background: var(--ciano); transform: skewX(-18deg); flex: none; }
+
+.titulo { font: 900 clamp(40px, 7vw, 76px)/0.86 var(--f-display); letter-spacing: 0.005em; }
+.titulo em { background: none; color: var(--gold); -webkit-text-fill-color: currentColor; }
+
+.marca div { font: 900 27px/0.84 var(--f-display); }
+.marca b { background: none; color: var(--gold); -webkit-text-fill-color: currentColor; }
+.marca svg { filter: drop-shadow(0 0 14px rgba(39, 211, 255, 0.35)); }
+.chip { border-radius: 3px; background: rgba(8, 18, 46, 0.7); font: 600 13px var(--f-num); transform: skewX(-10deg); }
+.chip > * { display: inline-block; transform: skewX(10deg); }
+
+/* Botões em paralelogramo (como as tarjas da transmissão) */
+.btn {
+  font: 900 21px/1 var(--f-display); letter-spacing: 0.04em;
+  border-radius: 2px;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  box-shadow: none !important;
+  padding: 15px 16px;
+}
+.btn small { font: 600 12px var(--f-num); }
+.btn:hover:not([disabled]) { transform: translateY(-1px); filter: brightness(1.1); }
+.btn:active:not([disabled]) { transform: translateY(1px) !important; filter: brightness(0.95); }
+.btn.ouro { background: linear-gradient(180deg, #ffe07a, var(--gold) 55%, #f0a91a); color: #1c1200; }
+.btn.verde { background: linear-gradient(180deg, #4be59a, var(--ok) 60%, #109a52); color: #02170b; }
+.btn.vermelho { background: linear-gradient(180deg, #ff7b93, var(--live) 60%, #c8123a); color: #fff; }
+.btn.escuro { background: rgba(20, 42, 99, 0.75); color: var(--chalk); border: 0; box-shadow: inset 0 0 0 1px var(--line-2) !important; }
+.btn.grande { font-size: 26px; padding: 18px 30px; }
+.link { color: var(--ciano); }
+
+/* Seletores segmentados */
+.seg { border-radius: 3px; background: rgba(6, 14, 36, 0.7); padding: 3px; }
+.seg button { border-radius: 2px; font: 600 14px var(--f-num); color: var(--mute); }
+.seg button[aria-pressed='true'] { background: var(--chalk); color: var(--night); box-shadow: none; }
+
+/* Modos no lobby: pôsteres com faixa diagonal */
+.modo { border-radius: 3px; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%); min-height: 150px; }
+.modo h3 { font: 900 30px/0.9 var(--f-display); }
+.modo .regra { font: 600 12.5px var(--f-num); text-transform: none; letter-spacing: 0; }
+.modo.br { --a: #0c6b3b; --b: #ffd84a; }
+.modo.eu { --a: #2a2f8f; --b: #a8b6ff; }
+.modo.wc { --a: #7a1027; --b: #ffc93c; }
+.modo.lib { --a: #5a4100; --b: #f2c14e; }
+.modo.ucl { --a: #0a1d5c; --b: #dfe6ff; }
+
+/* Técnicos no leilão */
+.tec { border-radius: 3px; background: rgba(9, 20, 50, 0.8); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+.tec .nm { font: 700 15px var(--f-num); }
+.tec .din { font: 800 16px var(--f-num); color: var(--gold); }
+
+/* Letreiro do leilão: vira o "gerador de caracteres" da TV */
+.led { border-radius: 2px; background: linear-gradient(180deg, #0d1d48, #071232); border: 0; box-shadow: inset 0 -3px 0 var(--ciano); }
+.led::after { display: none; }
+.led > div { color: var(--chalk); text-shadow: none; font: 700 clamp(15px, 2.2vw, 20px)/1.1 var(--f-num); border-right: 1px solid var(--line); letter-spacing: 0.02em; text-transform: none; }
+.led small { color: var(--ciano); font: 700 11px var(--f-num); letter-spacing: 0.04em; text-transform: none; }
+.led .vermelho { color: var(--live); text-shadow: none; }
+
+/* Doca de lances */
+.doca { background: linear-gradient(180deg, rgba(8, 18, 46, 0), rgba(8, 18, 46, 0.94) 22%); }
+.valor { border-radius: 2px !important; }
+
+/* Tabelas e jogos */
+.tabela th { font: 700 12px var(--f-num); letter-spacing: 0.02em; text-transform: none; }
+.tabela td { font-family: var(--f-num); font-weight: 600; font-size: 14.5px; }
+.placar { font-family: var(--f-display) !important; }
+
+/* Cartas Kings e textos menores herdam a nova fonte */
+.reacoes-barra button { border-radius: 3px; }
+.espiar-caixa, .penaltis, .minhas-cartas { border-radius: 4px; }
+.propostas li, .reserva, .ranking li { border-radius: 3px; }
+
+/* =====================================================================
+   PLACAR AO VIVO POR COMPETIÇÃO (inspirado nas transmissões, sem marcas)
+   ===================================================================== */
+.tv { border-radius: 2px; padding: 0; overflow: hidden; gap: 0; border: 0; background: #0c1a40; }
+.tv .tv-ao { margin: 0 10px; border-radius: 2px; }
+.tv .tv-placar { gap: 0; }
+.tv .tv-time { padding: 8px 12px; font: 800 20px/1 var(--f-display); letter-spacing: 0.06em; }
+.tv .tv-placar b { border-radius: 0; border: 0; font: 900 30px/1 var(--f-display); padding: 6px 14px; }
+.tv .tv-min { padding: 8px 12px; font: 800 17px/1 var(--f-num); text-shadow: none; }
+
+/* Brasileirão: tarja branca de TV aberta, faixa verde e relógio amarelo */
+.tv.c-br { background: #f4f7f2; color: #0b2a17; box-shadow: inset 0 -4px 0 #0aa34f; }
+.tv.c-br .tv-time { color: #0b2a17; }
+.tv.c-br .tv-time i { box-shadow: none; }
+.tv.c-br .tv-placar b { background: #0aa34f; color: #fff; }
+.tv.c-br .tv-min { background: #ffd200; color: #0b2a17; align-self: stretch; display: flex; align-items: center; }
+.tv.c-br .tv-ao { background: #0aa34f; }
+
+/* Champions: azul-noite estrelado, prata */
+.tv.c-ucl { background: radial-gradient(circle at 20% 30%, rgba(255,255,255,.5) 0 1px, transparent 1.5px) 0 0/22px 18px, linear-gradient(90deg, #06123f, #0b2a7a 50%, #06123f); color: #fff; box-shadow: inset 0 -2px 0 #c7d2ff; }
+.tv.c-ucl .tv-placar b { background: linear-gradient(180deg, #ffffff, #c8d0e8); color: #06123f; }
+.tv.c-ucl .tv-min { color: #dfe6ff; }
+.tv.c-ucl .tv-ao { background: #fff; color: #06123f; }
+
+/* 5 Ligas: roxo de liga europeia com toque ciano */
+.tv.c-eu { background: linear-gradient(90deg, #2b0a52, #3d0f6e); color: #fff; box-shadow: inset 0 -3px 0 #00e1ff; }
+.tv.c-eu .tv-placar b { background: #00e1ff; color: #2b0a52; }
+.tv.c-eu .tv-min { color: #00e1ff; }
+
+/* Copa: grená e dourado */
+.tv.c-wc { background: linear-gradient(90deg, #5c0a1d, #8a1430); color: #fff7e0; box-shadow: inset 0 -3px 0 #ffc93c; }
+.tv.c-wc .tv-placar b { background: linear-gradient(180deg, #ffe58a, #f0b323); color: #4a0716; }
+.tv.c-wc .tv-min { color: #ffd76a; }
+
+/* Libertadores: preto e dourado */
+.tv.c-lib { background: linear-gradient(90deg, #0b0b0b, #1c1606); color: #f7e7b4; box-shadow: inset 0 -3px 0 #d4a72c; }
+.tv.c-lib .tv-placar b { background: #d4a72c; color: #0b0b0b; }
+.tv.c-lib .tv-min { color: #d4a72c; }
+
+/* Lendas/Mistureba: placar da casa, azul com ciano */
+.tv.c-lendas, .tv.c-mix { background: linear-gradient(90deg, #0b1a44, #13306f); color: #fff; box-shadow: inset 0 -3px 0 var(--ciano); }
+.tv.c-lendas .tv-placar b, .tv.c-mix .tv-placar b { background: var(--chalk); color: var(--night); }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn.grande::after, .tec.lider, .draft-vez.minha { animation: none !important; }
+}
+/* placar ao vivo cabendo no celular */
+.coluna, .aovivo { min-width: 0; }
+.tv { width: 100%; min-width: 0; }
+.tv .tv-placar { min-width: 0; }
+@media (max-width: 560px) {
+  .tv .tv-ao { font-size: 0; padding: 0; width: 10px; height: 10px; border-radius: 50%; margin: 0 8px; }
+  .tv .tv-time { padding: 8px 6px; font-size: 17px; gap: 4px; }
+  .tv .tv-placar b { font-size: 24px; padding: 6px 9px; }
+  .tv .tv-min { padding: 8px 8px; font-size: 14px; }
+}
