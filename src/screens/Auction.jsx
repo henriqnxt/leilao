@@ -33,7 +33,7 @@ function Walkout({ j, modo, inicio, dur = 2800, mostrarStats, aoPular, misterio 
     ultimo.current = passo;
   }, [passo, mostrarStats, j]);
   return (
-    <div className="walkout" data-passo={passo} style={{ '--brilho': BRILHO[modo] }} role="dialog" aria-label="Próximo jogador">
+    <div className="walkout" data-passo={passo} style={{ '--brilho': BRILHO[modo] || BRILHO[j.modo] }} role="dialog" aria-label="Próximo jogador">
       <div className="feixes" />
       <div className="wo wo1">
         <span className="rot">Nacionalidade</span>
@@ -279,7 +279,7 @@ export default function Auction({ estado, eu, desvio, conexao, enviar }) {
       <div className="leilao">
         <section className="painel">
           <div className="lote-topo">
-            <div className="palco" ref={palco} style={{ '--brilho': BRILHO[modo] }} onPointerMove={mover} onPointerLeave={soltar}>
+            <div className="palco" ref={palco} style={{ '--brilho': BRILHO[modo] || BRILHO[j.modo] }} onPointerMove={mover} onPointerLeave={soltar}>
               <div className="facho" />
               <div className="bug-tv">
                 <i />

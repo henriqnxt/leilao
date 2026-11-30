@@ -5,6 +5,8 @@ import Penaltis from '../components/Penaltis.jsx';
 import Reacoes from '../components/Reacoes.jsx';
 import Banco from '../components/Banco.jsx';
 import { craqueDoJogo, premios } from '../engine/notas.js';
+import { compartilharCard } from '../lib/cardCampeao.js';
+import { MODOS } from '../data/jogadores.js';
 import { CARTAS, cartasDisponiveis } from '../engine/kings.js';
 import { DURACAO } from '../engine/campeonato.js';
 import PainelTatica from '../components/PainelTatica.jsx';
@@ -158,6 +160,22 @@ export default function Campeonato({ estado, eu, souHost, conexao, enviar, desvi
           <span className="sobre">Campeão</span>
           <b>{nome(camp.campeao)}</b>
           <span style={{ color: 'var(--mute)' }}>{camp.campeao === eu.id ? 'É você! Pode zoar o grupo.' : 'Parabéns pro campeão.'}</span>
+          <button
+            type="button"
+            className="btn escuro"
+            style={{ marginTop: 12 }}
+            onClick={() =>
+              compartilharCard({
+                campeao: nome(camp.campeao),
+                time: estado.times[camp.campeao],
+                emCampo: estado.config.emCampo,
+                modo: (MODOS.find((m) => m.id === estado.config.modo) || {}).nome || '',
+                premios: premios(estado),
+              })
+            }
+          >
+            Compartilhar card do campeão
+          </button>
           {(() => {
             const p = premios(estado);
             if (!p) return null;

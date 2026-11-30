@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { EM_CAMPO, FORMATOS, MAX_TECNICOS, MIN_TECNICOS } from '../engine/state.js';
 import { MODOS } from '../data/jogadores.js';
 import { RITMOS, tamanhoDoPote } from '../engine/auction.js';
+import { jogador } from '../data/jogadores.js';
 import Topo, { AvisoRede } from '../components/Topo.jsx';
 import { Emblema } from '../components/Carta.jsx';
 
@@ -99,6 +100,17 @@ export default function Lobby({ estado, online, eu, souHost, conexao, enviar, ao
               </div>
             </div>
             <div>
+              <span className="sobre">Como montar os times</span>
+              <div className="seg" style={{ marginTop: 8 }}>
+                <button type="button" aria-pressed={(config.tipo || 'leilao') === 'leilao'} disabled={!souHost} onClick={() => config_({ tipoLeilao: 'leilao' })}>
+                  Leilão (R$ 100)
+                </button>
+                <button type="button" aria-pressed={config.tipo === 'draft'} disabled={!souHost} onClick={() => config_({ tipoLeilao: 'draft' })}>
+                  Draft (cada um escolhe)
+                </button>
+              </div>
+            </div>
+            <div>
               <span className="sobre">Ritmo do leilão</span>
               <div className="seg" style={{ marginTop: 8 }}>
                 {Object.entries(RITMOS).map(([id, r]) => (
@@ -110,6 +122,33 @@ export default function Lobby({ estado, online, eu, souHost, conexao, enviar, ao
             </div>
           </section>
 
+          {(estado.historico || []).length > 0 && (() => {
+            const h = estado.historico;
+            const titulos = {};
+            h.forEach((x) => {
+              titulos[x.campeao] = (titulos[x.campeao] || 0) + 1;
+            });
+            const tabela = Object.entries(titulos).sort((p, q) => q[1] - p[1]);
+            const recorde = h.filter((x) => x.caro && x.caro.valor > 0).sort((p, q) => q.caro.valor - p.caro.valor)[0];
+            return (
+              <section className="painel ranking">
+                <span className="sobre">Ranking da galera · {h.length} {h.length === 1 ? 'partida' : 'partidas'}</span>
+                <ol>
+                  {tabela.slice(0, 8).map(([n, t], i) => (
+                    <li key={n}>
+                      <span className="pos">{i + 1}º</span>
+                      <b>{n}</b>
+                      <span className="tacas">{'🏆'.repeat(Math.min(t, 5))}{t > 5 ? ` ×${t}` : ''}</span>
+                    </li>
+                  ))}
+                </ol>
+                <p className="dica" style={{ textAlign: 'left' }}>
+                  Último campeão: <b style={{ color: 'var(--chalk)' }}>{h[h.length - 1].campeao}</b>
+                  {recorde && jogador(recorde.caro.id) ? ` · Contratação mais cara: ${jogador(recorde.caro.id).nome} por R$ ${recorde.caro.valor}` : ''}
+                </p>
+              </section>
+            );
+          })()}
           <section className={`painel kings-toggle ${config.kings ? 'on' : ''}`}>
             <div className="kt-topo">
               <div>
