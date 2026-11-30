@@ -19,7 +19,14 @@ export function alternarSom() {
   return ligado;
 }
 
+// vibração no celular (gol, martelo, lance)
+const VIBRA = { bum: [60, 40, 120], martelo: 70, lance: 12 };
 export function som(tipo) {
+  try {
+    if (VIBRA[tipo] && navigator.vibrate) navigator.vibrate(VIBRA[tipo]);
+  } catch (e) {
+    /* sem vibração */
+  }
   if (!ligado) return;
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
