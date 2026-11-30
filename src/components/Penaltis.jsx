@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { NOME_ZONA, placar, vez, ZONAS } from '../engine/penaltis.js';
+import { NOME_ZONA, placar, porTime, vez, ZONAS } from '../engine/penaltis.js';
+import { ATAQUE, DEFESA } from '../engine/kings.js';
 import { confete, som } from '../lib/efeitos.js';
 
 // Disputa de pênaltis estilo FIFA: tela do gol vista de trás do batedor.
@@ -10,6 +11,16 @@ const CW = (G.x1 - G.x0) / 3;
 const RH = (G.y1 - G.y0) / 2;
 const COL = { e: 0, m: 1, d: 2 };
 const centro = (z) => ({ x: G.x0 + CW * COL[z[0]] + CW / 2, y: G.y0 + RH * (z[1] === 'a' ? 0 : 1) + RH / 2 });
+
+// shootout: para onde a bola vai e como o goleiro reage
+const ALVO_SHOOT = { cavadinha: { x: 150, y: 66 }, chutar: { x: 222, y: 70 }, driblar: { x: 118, y: 128 } };
+const POSE_SHOOT = { sair: 'translate(0px,40px) scale(1.35)', fechar: 'translate(-24px,16px) scale(1.15)', esperar: 'none' };
+function destinoShoot(c) {
+  if (c.res === 'gol') return ALVO_SHOOT[c.chute];
+  if (c.res === 'fora') return { x: 170, y: G.y0 - 24 };
+  if (c.res === 'trave') return { x: G.x1, y: 90 };
+  return c.pulo === 'sair' ? { x: 150, y: 150 } : c.pulo === 'fechar' ? { x: 128, y: 118 } : { x: 150, y: 110 };
+}
 
 // onde a bola para quando vai pra fora / na trave
 function destino(c) {
@@ -77,7 +88,7 @@ function Batedor({ cor, numero, chutou }) {
 
 function Bolinhas({ cob, lado, total }) {
   const minhas = cob.filter((c) => c.lado === lado);
-  const n = Math.max(5, total);
+  const n = total;
   return (
     <div className="pen-bolas">
       {Array.from({ length: n }, (_, k) => {
@@ -136,7 +147,7 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
 
   const souBatedor = !mostrando && v && eu.id === v.bate;
   const souGoleiro = !mostrando && v && eu.id === v.defende;
-  const jaEscolhi = (souBatedor && d.chute) || (souGoleiro && d.pulo);
+  const jaEscolhi = (souBatedor && !!d.chute) || (souGoleiro && !!d.pulo);
   const podeTocar = !acabou && !mostrando && (souBatedor || souGoleiro) && !jaEscolhi;
   const [marcada, setMarcada] = useState(null);
   useEffect(() => setMarcada(null), [d.cob.length]);
@@ -148,29 +159,32 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
     enviar({ tipo: 'penalti', passo, jogo, zona: z });
   };
 
-  const bola = mostrando && voou ? destino(mostrando) : { x: 150, y: 176 };
+  const shoot = d.tipo === 'shootout';
+  const rotulo = (papel, z) => (shoot ? (papel === 'chute' ? ATAQUE : DEFESA)[z] : NOME_ZONA[z]);
+  const bola = mostrando && voou ? (shoot ? destinoShoot(mostrando) : destino(mostrando)) : { x: 150, y: 176 };
   const escalaBola = mostrando && voou ? 0.55 : 1;
-  const totalCob = Math.max(Math.ceil(d.cob.length / 2), 5);
+  const totalCob = Math.max(Math.ceil(d.cob.length / 2), porTime(d));
+  const nomeDisputa = shoot ? 'Shootout' : 'Pênaltis';
 
   let titulo = '';
   let sub = '';
   if (mostrando) {
     titulo = !revelado ? '' : { gol: 'GOL!', defesa: 'DEFENDEU!', fora: 'PRA FORA!', trave: 'NA TRAVE!' }[mostrando.res];
-    sub = !revelado ? '' : mostrando.res === 'gol' ? `${mostrando.batedor} bateu ${NOME_ZONA[mostrando.chute]}` : mostrando.res === 'defesa' ? `${mostrando.goleiro} foi buscar` : `${mostrando.batedor} desperdiçou`;
+    sub = !revelado ? '' : mostrando.res === 'gol' ? (shoot ? `${mostrando.batedor}: ${ATAQUE[mostrando.chute].toLowerCase()}` : `${mostrando.batedor} bateu ${NOME_ZONA[mostrando.chute]}`) : mostrando.res === 'defesa' ? (shoot ? `${mostrando.goleiro}: ${DEFESA[mostrando.pulo].toLowerCase()}` : `${mostrando.goleiro} foi buscar`) : `${mostrando.batedor} desperdiçou`;
   } else if (acabou) {
     // fim da disputa
     titulo = `${nome(g.vence)} passa!`;
-    sub = `Pênaltis ${pa} × ${pb}`;
+    sub = `${nomeDisputa} ${pa} × ${pb}`;
   }
 
   let instrucao;
   if (acabou) instrucao = null;
-  else if (souBatedor && !d.chute) instrucao = <><b>Você bate.</b> Toque no canto do gol.</>;
-  else if (souGoleiro && !d.pulo) instrucao = <><b>Você defende.</b> Toque para onde o goleiro pula.</>;
-  else if (jaEscolhi) instrucao = <>Escolhido: <b>{NOME_ZONA[souBatedor ? d.chute : d.pulo]}</b>. Esperando {nome(souBatedor ? v.defende : v.bate)}…</>;
+  else if (souBatedor && !d.chute) instrucao = shoot ? <><b>Você ataca.</b> Saindo do meio-campo: escolha a jogada.</> : <><b>Você bate.</b> Toque no canto do gol.</>;
+  else if (souGoleiro && !d.pulo) instrucao = shoot ? <><b>Você é o goleiro.</b> Escolha como sair no 1 contra 1.</> : <><b>Você defende.</b> Toque para onde o goleiro pula.</>;
+  else if (jaEscolhi) instrucao = <>Escolhido: <b>{rotulo(souBatedor ? 'chute' : 'pulo', marcada) || rotulo(souBatedor ? 'chute' : 'pulo', souBatedor ? d.chute : d.pulo) || 'feito'}</b>. Esperando {nome(souBatedor ? v.defende : v.bate)}…</>;
   else instrucao = <>{nome(v.bate)} bate · {nome(v.defende)} defende{d.chute ? ' · batedor pronto' : ''}{d.pulo ? ' · goleiro pronto' : ''}</>;
 
-  const minhaZona = souBatedor ? d.chute || marcada : souGoleiro ? d.pulo || marcada : null;
+  const minhaZona = souBatedor || souGoleiro ? marcada || (typeof (souBatedor ? d.chute : d.pulo) === 'string' ? (souBatedor ? d.chute : d.pulo) : null) : null;
 
   return (
     <section className={`penaltis ${destaque ? 'meu' : ''}`}>
@@ -182,7 +196,7 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
         <div className="pen-num">
           <small>{g.ga} × {g.gb} no tempo normal</small>
           <b>{pa} – {pb}</b>
-          <small>pênaltis</small>
+          <small>{nomeDisputa}</small>
         </div>
         <div className="pen-time dir" style={{ '--c': cor(g.b) }}>
           <span>{nome(g.b)}</span>
@@ -191,7 +205,7 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
       </div>
 
       <div className="pen-campo">
-        <svg viewBox="0 0 300 240" className={podeTocar ? 'ativo' : ''}>
+        <svg viewBox="0 0 300 240" className={podeTocar && !shoot ? 'ativo' : ''}>
           <defs>
             <linearGradient id="penCeu" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor="#0b1a26" />
@@ -221,7 +235,7 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
           <rect x={G.x0} y={G.y0} width={G.x1 - G.x0} height={G.y1 - G.y0} fill="rgba(0,0,0,.25)" />
           <rect x={G.x0} y={G.y0} width={G.x1 - G.x0} height={G.y1 - G.y0} fill="url(#penRede)" />
 
-          <Goleiro cor={cor(quemDefende)} transform={mostrando && voou ? pose(mostrando.pulo) : 'none'} />
+          <Goleiro cor={cor(quemDefende)} transform={mostrando && voou ? (shoot ? POSE_SHOOT[mostrando.pulo] : pose(mostrando.pulo)) : 'none'} />
 
           {/* traves por cima do goleiro */}
           <path d={`M${G.x0} ${G.y1} V${G.y0} H${G.x1} V${G.y1}`} fill="none" stroke="#f5f7f8" strokeWidth="4.5" strokeLinejoin="round" />
@@ -234,7 +248,7 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
 
           <Batedor cor={cor(quemBate)} numero={Math.max(1, Math.ceil((mostrando ? d.cob.indexOf(mostrando) + 1 : d.cob.length + 1) / 2))} chutou={!!(mostrando && voou)} />
           {/* zonas (por cima de tudo, para o toque pegar) */}
-          {ZONAS.map((z) => {
+          {!shoot && ZONAS.map((z) => {
             const c = centro(z);
             const sel = minhaZona === z;
             return (
@@ -272,6 +286,15 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
       </div>
 
       {instrucao && <p className="pen-instr">{instrucao}</p>}
+      {shoot && podeTocar && (
+        <div className="shoot-ops">
+          {Object.entries(souBatedor ? ATAQUE : DEFESA).map(([k, txt]) => (
+            <button key={k} type="button" className={marcada === k ? 'sel' : ''} onClick={() => tocar(k)}>
+              {txt}
+            </button>
+          ))}
+        </div>
+      )}
       {souHost && !acabou && !mostrando && (
         <button type="button" className="link" onClick={() => enviar({ tipo: 'penalti', passo, jogo, sortear: true })}>
           Alguém sumiu? Sortear esta cobrança

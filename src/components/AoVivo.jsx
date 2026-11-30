@@ -3,6 +3,7 @@ import { coordenadas } from '../engine/formations.js';
 import { jogador } from '../data/jogadores.js';
 import { som } from '../lib/efeitos.js';
 import { ESTILOS, MARCACOES } from '../engine/tatica.js';
+import { CARTAS, DURACAO_CARTA, MIN_DOBRO_FINAL } from '../engine/kings.js';
 
 // Jogo ao vivo: 90 minutos em 60 s, igual para todos (o relógio vem do dono da sala).
 // A bola passa de pé em pé: cada lance do resultado vira uma jogada com passes até a finalização.
@@ -104,7 +105,7 @@ function montarJogadas(g, A, B, taticas) {
   return toques.sort((x, y) => x.t - y.t);
 }
 
-const TEXTO = { gol: 'GOL!', defesa: 'Defesa de', trave: 'Na trave!', fora: 'Pra fora', amarelo: 'Amarelo', vermelho: 'Expulso!' };
+const TEXTO = { gol: 'GOL!', defesa: 'Defesa de', trave: 'Na trave!', fora: 'Pra fora', amarelo: 'Amarelo', vermelho: 'Expulso!', carta: 'Carta:', dado: 'Dado:', anulado: 'VAR anulou' };
 const sigla = (n) => n.replace(/ Bot$/, '').slice(0, 3).toUpperCase();
 
 export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
@@ -118,10 +119,14 @@ export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
   const g = jogos.find((x) => `${x.a}-${x.b}` === escolhido) || meuJogo || jogos[0];
   const taticas = g.taticas || {};
 
-  const placar = (x) => [
-    x.lances.filter((l) => l.tipo === 'gol' && l.t === x.a && l.min <= min).length,
-    x.lances.filter((l) => l.tipo === 'gol' && l.t === x.b && l.min <= min).length,
-  ];
+  const soma = (x, t) => x.lances.filter((l) => l.tipo === 'gol' && l.t === t && l.min <= min).reduce((a, l) => a + (l.vale || 1), 0);
+  const placar = (x) => [soma(x, x.a), soma(x, x.b)];
+  const kings = !!estado.config.kings;
+  // regras Kings: dado, cartas e gol dobro
+  const dadoL = kings ? g.lances.find((l) => l.tipo === 'dado' && l.min <= min) : null;
+  const ultimaCarta = [...g.lances].reverse().find((l) => (l.tipo === 'carta' || l.tipo === 'dado') && l.min <= min && min - l.min <= 2);
+  const dobroAtivo = (t) => kings && !nosPenaltis && (min >= MIN_DOBRO_FINAL || g.lances.some((l) => l.tipo === 'carta' && l.carta === 'dobro' && l.t === t && min >= l.min && min <= l.min + DURACAO_CARTA));
+  const foraCarta = (t) => g.lances.filter((l) => l.tipo === 'carta' && l.carta === 'expulsao' && l.t !== t && min >= l.min && min <= l.min + DURACAO_CARTA).map((l) => curto(l.nome || ''));
   const [pa, pb] = placar(g);
 
   const golsAnt = useRef(-1);
@@ -170,8 +175,14 @@ export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
   };
   const fora = (t) => g.lances.filter((l) => l.tipo === 'vermelho' && l.t === t && l.min <= min).map((l) => curto(l.nome));
   const amarelo = (t) => g.lances.filter((l) => l.tipo === 'amarelo' && l.t === t && l.min <= min).map((l) => curto(l.nome));
-  const PA = A.map((p, i) => ({ ...p, ...mover(p, i, true), fora: fora(g.a).includes(p.nome), am: amarelo(g.a).includes(p.nome) }));
-  const PB = B.map((p, i) => ({ ...p, ...mover(p, i, false), fora: fora(g.b).includes(p.nome), am: amarelo(g.b).includes(p.nome) }));
+  // dado: só N de linha ficam em campo (mais o goleiro)
+  const noDado = (lista, i) => {
+    if (!dadoL || nosPenaltis || lista[i].vaga === 'GOL') return false;
+    const linha = lista.map((p, k) => ({ p, k })).filter(({ p }) => p.vaga !== 'GOL');
+    return linha.findIndex(({ k }) => k === i) >= dadoL.n;
+  };
+  const PA = A.map((p, i) => ({ ...p, ...mover(p, i, true), fora: fora(g.a).includes(p.nome) || foraCarta(g.a).includes(p.nome) || noDado(A, i), am: amarelo(g.a).includes(p.nome) }));
+  const PB = B.map((p, i) => ({ ...p, ...mover(p, i, false), fora: fora(g.b).includes(p.nome) || foraCarta(g.b).includes(p.nome) || noDado(B, i), am: amarelo(g.b).includes(p.nome) }));
   const cartao = [...g.lances].reverse().find((l) => (l.tipo === 'amarelo' || l.tipo === 'vermelho') && l.min <= min && min - l.min <= 1);
   const pos = (tq) => (tq.time === g.a ? PA : PB)[tq.i];
 
@@ -205,7 +216,9 @@ export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
             {sigla(nome(g.a))}
           </span>
           <b>
+            {dobroAtivo(g.a) && <em className="x2">×2</em>}
             {pa}-{pb}
+            {dobroAtivo(g.b) && <em className="x2">×2</em>}
           </b>
           <span className="tv-time" style={{ '--c': cor(g.b) }}>
             {sigla(nome(g.b))}
@@ -281,10 +294,28 @@ export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
         </div>
         {flashGol && (
           <div className="av-gol">
-            <b>GOL!</b>
+            <b>{atual.lance.vale > 1 ? 'GOL DOBRO!' : 'GOL!'}</b>
             <span>{atual.lance.nome}</span>
           </div>
         )}
+        {!flashGol && ultimaCarta && ultimaCarta.tipo === 'dado' && (
+          <div className="av-kings dado" key={`dado-${ultimaCarta.n}`}>
+            <div className="cubo">{ultimaCarta.n}</div>
+            <b>{ultimaCarta.n} contra {ultimaCarta.n}</b>
+            <span>o dado decidiu: jogo aberto até o fim</span>
+          </div>
+        )}
+        {!flashGol && ultimaCarta && ultimaCarta.tipo === 'carta' && (
+          <div className="av-kings carta" key={`c-${ultimaCarta.min}-${ultimaCarta.carta}`} style={{ '--c': cor(ultimaCarta.t) }}>
+            <div className="carta-kings">
+              <i>{CARTAS[ultimaCarta.carta].icone}</i>
+              <small>Carta secreta</small>
+              <b>{CARTAS[ultimaCarta.carta].nome}</b>
+            </div>
+            <span>{nome(ultimaCarta.t)}{ultimaCarta.carta === 'expulsao' && ultimaCarta.nome ? ` tira ${ultimaCarta.nome}` : ultimaCarta.carta === 'roubar' && ultimaCarta.levou ? ` levou: ${CARTAS[ultimaCarta.levou].nome}` : ''}</span>
+          </div>
+        )}
+        {kings && !nosPenaltis && min >= MIN_DOBRO_FINAL && <div className="av-faixa">Minutos finais: todo gol vale 2</div>}
         {nosPenaltis && g.pen && (
           <div className="av-gol pen">
             <b>{passou > DURACAO + PENALTIS * 0.55 ? `${g.pen[0]} × ${g.pen[1]}` : 'PÊNALTIS'}</b>
@@ -305,14 +336,15 @@ export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
       <div className="av-feed">
         {feed.length === 0 && <p className="dica">Nenhum lance de perigo ainda.</p>}
         {feed.slice(0, 6).map((l, i) => (
-          <div key={`${l.min}-${i}`} className={`lance ${l.tipo}`}>
+          <div key={`${l.min}-${i}`} className={`lance ${l.tipo === "carta" || l.tipo === "dado" ? `k-${l.tipo}` : l.tipo}`}>
             <span className="m">{l.min}'</span>
             <span>
               {l.tipo === 'amarelo' || l.tipo === 'vermelho' ? <i className={`cartao ${l.tipo}`} /> : null}
-              <b>{TEXTO[l.tipo]}</b> {l.tipo === 'defesa' ? `${l.gk} pega o chute de ${l.nome}` : l.nome}
+              <b>{l.tipo === 'gol' && l.vale > 1 ? 'GOL DOBRO!' : TEXTO[l.tipo]}</b>{' '}
+              {l.tipo === 'defesa' ? `${l.gk} pega o chute de ${l.nome}` : l.tipo === 'carta' ? CARTAS[l.carta].nome : l.tipo === 'dado' ? `${l.n} contra ${l.n}` : l.nome}
               {l.motivo ? <span className="como"> · {l.motivo}</span> : null}
               {l.como ? <span className="como"> · {l.como}</span> : null}
-              <span style={{ color: 'var(--mute)' }}> · {nome(l.t)}</span>
+              {l.t && <span style={{ color: 'var(--mute)' }}> · {nome(l.t)}</span>}
             </span>
           </div>
         ))}
