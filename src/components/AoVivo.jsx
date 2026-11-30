@@ -208,7 +208,7 @@ export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
 
   return (
     <section className="aovivo">
-      <div className="tv">
+      <div className={`tv c-${estado.config.modo}`}>
         <span className="tv-ao">● AO VIVO</span>
         <div className="tv-placar">
           <span className="tv-time" style={{ '--c': cor(g.a) }}>

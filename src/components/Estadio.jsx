@@ -46,19 +46,19 @@ export default function Estadio() {
       if (!W || !H || !torcida || !torcida.height) return; // janela ainda sem tamanho
       const t = ts / 1000;
       const g = sx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, '#03070a');
-      g.addColorStop(0.62, '#071512');
-      g.addColorStop(1, '#0b2a1d');
+      g.addColorStop(0, '#050b1f');
+      g.addColorStop(0.62, '#0a1838');
+      g.addColorStop(1, '#0e2a55');
       sx.fillStyle = g;
       sx.fillRect(0, 0, W, H);
       const gy = H * 0.78;
       for (let i = 0; i < 14; i += 1) {
-        sx.fillStyle = i % 2 ? '#0d3322' : '#0f3a27';
+        sx.fillStyle = i % 2 ? '#123064' : '#15386f';
         sx.fillRect((i * W) / 14, gy, W / 14 + 1, H - gy);
       }
       const fade = sx.createLinearGradient(0, gy, 0, H);
-      fade.addColorStop(0, 'rgba(4,9,10,.85)');
-      fade.addColorStop(1, 'rgba(4,9,10,.35)');
+      fade.addColorStop(0, 'rgba(6,12,32,.88)');
+      fade.addColorStop(1, 'rgba(6,12,32,.4)');
       sx.fillStyle = fade;
       sx.fillRect(0, gy, W, H - gy);
 
@@ -74,8 +74,8 @@ export default function Estadio() {
         const x2 = x + Math.cos(a + sp) * len;
         const y2 = y + Math.sin(a + sp) * len;
         const lg = sx.createLinearGradient(x, y, (x1 + x2) / 2, (y1 + y2) / 2);
-        lg.addColorStop(0, 'rgba(255,240,200,.15)');
-        lg.addColorStop(1, 'rgba(255,240,200,0)');
+        lg.addColorStop(0, 'rgba(210,230,255,.16)');
+        lg.addColorStop(1, 'rgba(210,230,255,0)');
         sx.fillStyle = lg;
         sx.beginPath();
         sx.moveTo(x, y);
@@ -84,8 +84,8 @@ export default function Estadio() {
         sx.closePath();
         sx.fill();
         const hg = sx.createRadialGradient(x, y, 0, x, y, W * 0.06);
-        hg.addColorStop(0, 'rgba(255,250,230,.5)');
-        hg.addColorStop(1, 'rgba(255,250,230,0)');
+        hg.addColorStop(0, 'rgba(235,245,255,.55)');
+        hg.addColorStop(1, 'rgba(235,245,255,0)');
         sx.fillStyle = hg;
         sx.fillRect(x - W * 0.06, y - W * 0.06, W * 0.12, W * 0.12);
       });
@@ -93,8 +93,8 @@ export default function Estadio() {
         h.x += h.v;
         if (h.x - h.r > W) h.x = -h.r;
         const hg = sx.createRadialGradient(h.x, h.y, 0, h.x, h.y, h.r);
-        hg.addColorStop(0, 'rgba(180,220,200,.025)');
-        hg.addColorStop(1, 'rgba(180,220,200,0)');
+        hg.addColorStop(0, 'rgba(150,190,255,.03)');
+        hg.addColorStop(1, 'rgba(150,190,255,0)');
         sx.fillStyle = hg;
         sx.fillRect(h.x - h.r, h.y - h.r, h.r * 2, h.r * 2);
       });
