@@ -74,6 +74,30 @@ export function cabe(s, idTecnico, idJogador) {
   return melhorVaga(t.vagas, posicoesDo(s, t), j.pos) >= 0;
 }
 
+// ===== Lote duplo: dois jogadores pelo preço de um =====
+export const segundoDo = (L) => (L && L.duplas ? L.duplas[L.i] || null : null);
+
+// Cabe o lote inteiro (os dois, se for duplo) no time?
+export function cabeLote(s, idTecnico) {
+  const L = s.leilao;
+  const id = L.fila[L.i];
+  if (!cabe(s, idTecnico, id)) return false;
+  const id2 = segundoDo(L);
+  if (!id2) return true;
+  const t = s.times[idTecnico];
+  const posicoes = posicoesDo(s, t);
+  const vagas = colocar(t.vagas, posicoes, id);
+  return melhorVaga(vagas, posicoes, jogador(id2).pos) >= 0;
+}
+
+// Teto do lance: sobra R$ 1 para cada vaga que ainda vai faltar depois deste lote
+export function maximoLote(s, idTecnico) {
+  const t = s.times[idTecnico];
+  const leva = segundoDo(s.leilao) ? 2 : 1;
+  const livres = t.vagas.filter((v) => v === null).length;
+  return Math.max(0, t.caixa - Math.max(0, livres - leva));
+}
+
 function colocar(vagas, posicoes, id) {
   const j = jogador(id);
   let i = melhorVaga(vagas, posicoes, j.pos);
@@ -129,7 +153,17 @@ export function iniciarLeilao(s, agora) {
   });
   const R = ritmoDe(s);
   const fila = sortearPote(modo, s.tecnicos.length, emCampo, s.recentes && s.recentes.modo === modo ? s.recentes.ids : [], R.folga);
-  return { ...s, fase: 'leilao', times, recentes: { modo, ids: fila }, leilao: lote({ fila, ritmo: R }, 0, agora) };
+  // surpresas: carta misteriosa (nome escondido até o martelo) e lote duplo (2 pelo preço de 1)
+  const misterio = [];
+  const duplas = {};
+  const fora = embaralhar(idsDoModo(modo).filter((id) => !fila.includes(id)));
+  fila.forEach((id, i) => {
+    if (i < 2) return;
+    const x = Math.random();
+    if (x < 0.1) misterio.push(i);
+    else if (x < 0.17 && fora.length) duplas[i] = fora.pop();
+  });
+  return { ...s, fase: 'leilao', times, recentes: { modo, ids: fila }, leilao: lote({ fila, ritmo: R, misterio, duplas }, 0, agora) };
 }
 
 // ===== Bots =====
@@ -171,11 +205,16 @@ export function botsAgem(s, agora) {
     if (!tec.bot) continue;
     const L2 = novo.leilao;
     if (L2.lider === tec.id || L2.passaram.includes(tec.id)) continue;
-    if (!cabe(novo, tec.id, id)) {
+    if (!cabeLote(novo, tec.id)) {
       novo = reduzirLeilao(novo, { tipo: 'passar', de: tec.id, agora });
       continue;
     }
-    const teto = precoMaximo(novo, tec.id, id);
+    const id2 = segundoDo(L2);
+    // na carta misteriosa o bot chuta pela posição (paga menos)
+    const misterioso = (L2.misterio || []).includes(L2.i);
+    let teto = precoMaximo(novo, tec.id, id) + (id2 ? Math.round(precoMaximo(novo, tec.id, id2) * 0.6) : 0);
+    if (misterioso) teto = Math.round(teto * (0.55 + sorte(`${tec.id}:${id}:x`) * 0.6));
+    teto = Math.min(teto, maximoLote(novo, tec.id));
     if (L2.lance + 1 > teto) {
       novo = reduzirLeilao(novo, { tipo: 'passar', de: tec.id, agora });
       continue;
@@ -235,7 +274,7 @@ function interessados(s) {
   const L = s.leilao;
   const id = L.fila[L.i];
   return Object.entries(s.times).filter(
-    ([tid, t]) => tid !== L.lider && !L.passaram.includes(tid) && lanceMaximo(t) > L.lance && cabe(s, tid, id),
+    ([tid]) => tid !== L.lider && !L.passaram.includes(tid) && maximoLote(s, tid) > L.lance && cabeLote(s, tid) && id,
   );
 }
 
@@ -269,8 +308,11 @@ export function avancar(s, agora) {
     return { ...s, leilao: { ...L, batido: { id, por: null, valor: 0 }, proximoEm: agora + R.semLance } };
   }
   const t = s.times[L.lider];
-  const vagas = colocar(t.vagas, posicoesDo(s, t), id);
-  const times = { ...s.times, [L.lider]: { ...t, caixa: t.caixa - L.lance, vagas, pagos: { ...t.pagos, [id]: L.lance } } };
+  const id2 = segundoDo(L);
+  let vagas = colocar(t.vagas, posicoesDo(s, t), id);
+  if (id2) vagas = colocar(vagas, posicoesDo(s, t), id2);
+  const pagos = { ...t.pagos, [id]: L.lance, ...(id2 ? { [id2]: 0 } : {}) };
+  const times = { ...s.times, [L.lider]: { ...t, caixa: t.caixa - L.lance, vagas, pagos } };
   return { ...s, times, leilao: { ...L, batido: { id, por: L.lider, valor: L.lance }, proximoEm: agora + R.vendido } };
 }
 
@@ -287,8 +329,8 @@ export function reduzirLeilao(s, a) {
       const valor = Math.floor(Number(a.valor));
       if (s.fase !== 'leilao' || L.batido || a.de === L.lider || a.agora < L.inicio) return s;
       if (L.passaram.includes(a.de)) return s;
-      if (!Number.isFinite(valor) || valor <= L.lance || valor > lanceMaximo(t)) return s;
-      if (!cabe(s, a.de, L.fila[L.i])) return s;
+      if (!Number.isFinite(valor) || valor <= L.lance || valor > maximoLote(s, a.de)) return s;
+      if (!cabeLote(s, a.de)) return s;
       // +1 s por lance, sem passar de 5 s (e sem tirar tempo de ninguém)
       const resta = Math.max(0, L.fim - a.agora);
       const teto = (L.ritmo || RITMOS.classico).teto;

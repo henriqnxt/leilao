@@ -1,6 +1,7 @@
 // Regras da sala. Funções puras: recebem o estado e uma ação, devolvem o novo estado.
 // Só o host roda isto "valendo"; os outros recebem o resultado pronto.
 import { iniciarLeilao, reduzirLeilao, RITMOS } from './auction.js';
+import { propor, reagir, responder } from './extras.js';
 import { jogarProximo, jogarTudo, montarCampeonato, penalti, reSimular, usarCarta } from './campeonato.js';
 
 export const MAX_TECNICOS = 16;
@@ -135,6 +136,15 @@ export function reduzir(s, a) {
       return usarCarta(s, a.de, a.carta, a.agora || Date.now());
     }
 
+    case 'reacao':
+      return reagir(s, a.de, a.e, a.agora || Date.now());
+
+    case 'propor':
+      return propor(s, a.de, a.para, a.meu, a.deles);
+
+    case 'responder':
+      return responder(s, a.de, a.id, !!a.aceitar);
+
     case 'fimAoVivo': {
       if (!souHost || s.fase !== 'campeonato' || !s.camp || !s.camp.aoVivo) return s;
       return { ...s, camp: { ...s.camp, aoVivo: null } };
@@ -142,7 +152,7 @@ export function reduzir(s, a) {
 
     case 'reiniciar': {
       if (!souHost || s.fase === 'lobby') return s;
-      const { times, leilao, camp, ...resto } = s;
+      const { times, leilao, camp, reacoes, propostas, ...resto } = s;
       return { ...resto, fase: 'lobby' };
     }
 
