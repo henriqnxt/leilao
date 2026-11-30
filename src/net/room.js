@@ -7,6 +7,7 @@
 
 import { novaSala, reduzir } from '../engine/state.js';
 import { ajustarRelogio, avancar, botsAgem } from '../engine/auction.js';
+import { publico } from '../engine/campeonato.js';
 
 const BATIDA = 2000; // host reenvia o estado
 const SILENCIO_HOST = 6000; // tempo mudo até alguém assumir
@@ -73,7 +74,7 @@ export function conectarSala({ cliente, codigo, eu, criar, aoMudar }) {
   function publicar() {
     if (conexao !== 'ok' || !estado) return;
     ultimaBatida = Date.now();
-    canal.send({ type: 'broadcast', event: 'estado', payload: { ...estado, _t: Date.now() } });
+    canal.send({ type: 'broadcast', event: 'estado', payload: { ...publico(estado), _t: Date.now() } });
   }
 
   function pedirEntrada() {
