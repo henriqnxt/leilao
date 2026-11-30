@@ -48,7 +48,8 @@ export function forca(s, tid) {
   const elenco = [];
   t.vagas.forEach((id, k) => {
     const j = jogador(id);
-    const n = notaNaVaga(j, posicoes[k], posicoes.length);
+    // capitão: +2 de liderança
+    const n = notaNaVaga(j, posicoes[k], posicoes.length) + (t.capitao && t.capitao === id ? 2 : 0);
     por[SETOR[posicoes[k]]].push(n);
     elenco.push({ id, nome: j ? j.nome : '?', vaga: posicoes[k], n });
   });
@@ -74,6 +75,8 @@ export function forca(s, tid) {
     mods,
     geral: Math.round(media(elenco.map((e) => e.n))),
     GOL, DEF, MEI, ATA, elenco,
+    cobrador: t.cobrador || null,
+    banco: (t.banco || []).map((bid) => jogador(bid)).filter(Boolean),
   };
 }
 
@@ -183,6 +186,10 @@ export function jogar(s, a, b, mata, semente, desde = 0, anteriores = [], intera
     // expulsão: time com um a menos ataca menos e sofre mais
     const ea = expulsos(a).length;
     const eb = expulsos(b).length;
+    // lesão: sai machucado e entra alguém do banco (o time sente um pouco)
+    const lesoes = (x) => lances.filter((l) => l.tipo === 'lesao' && l.t === x).length;
+    fa *= 0.95 ** lesoes(a);
+    fb *= 0.95 ** lesoes(b);
     fa *= 0.78 ** ea * 1.25 ** eb;
     fb *= 0.78 ** eb * 1.25 ** ea;
     if (kings) {
@@ -196,7 +203,7 @@ export function jogar(s, a, b, mata, semente, desde = 0, anteriores = [], intera
     const minuto = () => de + Math.floor(r() * (ate - de + 1));
     const novos = [];
     [[a, b, la * fa], [b, a, lb * fb]].forEach(([t, outro, l]) => {
-      const fora = expulsos(t);
+      const fora = [...expulsos(t), ...lances.filter((x) => x.tipo === 'lesao' && x.t === t).map((x) => x.nome)];
       const elenco = F[t].elenco.filter((e) => !fora.includes(e.nome));
       for (let k = poisson(r, l * frac); k > 0; k -= 1) {
         const m = minuto();
@@ -220,6 +227,15 @@ export function jogar(s, a, b, mata, semente, desde = 0, anteriores = [], intera
         } else if (r() < 0.025) novos.push({ t, nome: e.nome, min: minuto(), tipo: 'vermelho', motivo: 'entrada violenta' });
         else novos.push({ t, nome: e.nome, min: minuto(), tipo: 'amarelo' });
       }
+    });
+    [a, b].forEach((t) => {
+      if (lesoes(t) >= 1 || r() > 0.2 * frac * 1.0) return;
+      const fora = expulsos(t);
+      const linhaT = F[t].elenco.filter((e) => e.vaga !== 'GOL' && !fora.includes(e.nome));
+      if (!linhaT.length) return;
+      const e = linhaT[Math.floor(r() * linhaT.length)];
+      const sub = F[t].banco.find((bj) => SETOR[bj.pos] === SETOR[e.vaga]) || F[t].banco[0];
+      novos.push({ t, nome: e.nome, min: minuto(), tipo: 'lesao', entra: sub ? sub.nome : null });
     });
     novos.sort((x, y) => x.min - y.min);
     // quem foi expulso no bloco não faz gol depois disso
@@ -368,12 +384,12 @@ export function pendentes(camp) {
 }
 
 // Uma escolha de canto (quem bate) ou de pulo (quem defende). forcar = dono sorteia pelos dois.
-export function penalti(s, de, passo, jogo, zona, agora, forcar = false) {
+export function penalti(s, de, passo, jogo, zona, agora, forcar = false, forca = null) {
   const camp = s.camp;
   const p = camp && camp.passos[passo];
   const g = p && p.jogos[jogo];
   if (!g || !g.penPendente) return s;
-  const novo = escolher(g, de, zona, idsBots(s), hash(`${camp.semente}:pen:${passo}:${jogo}`), agora, forcar);
+  const novo = escolher(g, de, zona, idsBots(s), hash(`${camp.semente}:pen:${passo}:${jogo}`), agora, forcar, forca);
   if (novo === g) return s;
   const passos = camp.passos.map((x, i) => (i === passo ? { ...x, jogos: x.jogos.map((y, j) => (j === jogo ? novo : y)) } : x));
   let c = { ...camp, passos };
@@ -450,7 +466,7 @@ export function usarCarta(s, tid, carta, agora) {
 export const minutoAoVivo = (camp, agora) => (camp && camp.aoVivo ? Math.floor(((agora - camp.aoVivo.inicio) / DURACAO) * 90) : -1);
 
 // Jogo que já passou da tela não precisa de todos os lances: fica só gol e cartão (sala mais leve)
-const MANTER = ['gol', 'amarelo', 'vermelho', 'carta', 'dado'];
+const MANTER = ['gol', 'amarelo', 'vermelho', 'carta', 'dado', 'defesa', 'lesao'];
 function compactar(p) {
   if (p.compacto) return p;
   return {
@@ -470,7 +486,7 @@ function compactar(p) {
 export function publico(s) {
   if (!s || !s.camp || !pendentes(s.camp).length) return s;
   const passos = s.camp.passos.map((p) => (p.jogos.some((g) => g.penPendente)
-    ? { ...p, jogos: p.jogos.map((g) => (g.penPendente && g.disputa ? { ...g, disputa: { ...g.disputa, chute: g.disputa.chute ? true : null, pulo: g.disputa.pulo ? true : null } } : g)) }
+    ? { ...p, jogos: p.jogos.map((g) => (g.penPendente && g.disputa ? { ...g, disputa: { ...g.disputa, chute: g.disputa.chute ? true : null, pulo: g.disputa.pulo ? true : null, forca: null } } : g)) }
     : p));
   return { ...s, camp: { ...s.camp, passos } };
 }
@@ -495,7 +511,9 @@ export function jogarProximo(s, agora, auto = false) {
   const passos = camp.passos.map((p, i) => (i === camp.visto ? { ...p, jogos, simulado: true } : p));
   let novo = { ...camp, passos, visto: camp.visto + 1, aoVivo: { passo: camp.visto, inicio: agora } };
   novo = { ...novo, campeao: campeaoDe(s, novo) };
-  return { ...s, camp: novo };
+  // cada jogo começa com 3 substituições disponíveis
+  const times = Object.fromEntries(Object.entries(s.times).map(([id, t]) => [id, t.subs ? { ...t, subs: 0 } : t]));
+  return { ...s, times, camp: novo };
 }
 
 // Pula tudo até o fim (sem ao vivo)

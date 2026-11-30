@@ -266,6 +266,19 @@ function encerrar(s) {
     });
     times[id] = { ...t, vagas, caixa, pagos, completados };
   });
+  // banco de reservas: 3 (ou 2 no 5 em campo) que ninguém comprou, de graça
+  const nBanco = s.config.emCampo === 5 ? 2 : 3;
+  const setores = ['DEF', 'MEI', 'ATA'];
+  Object.keys(times).forEach((id) => {
+    const banco = [];
+    for (let k = 0; k < nBanco; k += 1) {
+      const quer = setores[k % setores.length];
+      let i = livres.findIndex((pid) => SETOR[jogador(pid).pos] === quer);
+      if (i < 0) i = livres.findIndex((pid) => SETOR[jogador(pid).pos] !== 'GOL');
+      if (i >= 0) banco.push(livres.splice(i, 1)[0]);
+    }
+    times[id] = { ...times[id], banco };
+  });
   return { ...s, fase: 'escalacao', times, leilao: { ...s.leilao, lance: 0, lider: null, fim: null, batido: null, proximoEm: null } };
 }
 
@@ -318,7 +331,7 @@ export function avancar(s, agora) {
 
 export function reduzirLeilao(s, a) {
   if (s.fase !== 'leilao' && s.fase !== 'escalacao' && s.fase !== 'campeonato') return s;
-  if (s.fase === 'campeonato' && !['formacao', 'tatica', 'instrucao', 'mover'].includes(a.tipo)) return s;
+  if (s.fase === 'campeonato' && !['formacao', 'tatica', 'instrucao', 'mover', 'substituir', 'capitao', 'cobrador'].includes(a.tipo)) return s;
   const t = s.times && s.times[a.de];
   if (!t) return s;
   const { emCampo } = s.config;
@@ -364,6 +377,28 @@ export function reduzirLeilao(s, a) {
       const k = a.vaga;
       if (!Number.isInteger(k) || k < 0 || k >= posicoes.length || !validaInstrucao(posicoes[k], a.valor)) return s;
       return { ...s, times: { ...s.times, [a.de]: { ...t, instrucoes: { ...(t.instrucoes || {}), [k]: a.valor } } } };
+    }
+
+    // troca um titular por alguém do banco (mesmo setor). No jogo ao vivo, até 3 por partida.
+    case 'substituir': {
+      const banco = t.banco || [];
+      const { vaga, reserva } = a;
+      if (!Number.isInteger(vaga) || vaga < 0 || vaga >= t.vagas.length || !Number.isInteger(reserva) || reserva < 0 || reserva >= banco.length) return s;
+      const posicoes = vagasDa(emCampo, t.formacao);
+      const entra = jogador(banco[reserva]);
+      if (!entra || rendimento(entra.pos, posicoes[vaga], posicoes.length) <= 0) return s;
+      if (a.limite != null && (t.subs || 0) >= a.limite) return s;
+      const vagas = [...t.vagas];
+      const nb = [...banco];
+      [vagas[vaga], nb[reserva]] = [nb[reserva], vagas[vaga]];
+      const extra = { capitao: t.capitao === nb[reserva] ? vagas[vaga] : t.capitao, cobrador: t.cobrador === nb[reserva] ? vagas[vaga] : t.cobrador };
+      return { ...s, times: { ...s.times, [a.de]: { ...t, vagas, banco: nb, ...extra, subs: a.limite != null ? (t.subs || 0) + 1 : t.subs } } };
+    }
+
+    case 'capitao':
+    case 'cobrador': {
+      if (!t.vagas.includes(a.id) || String(a.id).startsWith('base-')) return s;
+      return { ...s, times: { ...s.times, [a.de]: { ...t, [a.tipo]: a.id } } };
     }
 
     case 'mover': {

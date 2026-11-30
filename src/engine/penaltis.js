@@ -44,9 +44,10 @@ const PESO_PULO = { ea: 1, ma: 0.4, da: 1, eb: 1.8, mb: 0.9, db: 1.8 };
 
 // Monta a disputa a partir das forças dos dois times (lista de batedores e goleiros).
 export function novaDisputa(Fa, Fb, tipo = 'penaltis') {
+  // o cobrador escolhido pelo técnico bate primeiro; depois os melhores de linha
   const batedores = (F) => F.elenco
     .filter((e) => e.vaga !== 'GOL')
-    .sort((x, y) => y.n - x.n)
+    .sort((x, y) => (y.id === F.cobrador) - (x.id === F.cobrador) || y.n - x.n)
     .map((e) => ({ nome: e.nome, n: e.n }));
   const goleiro = (F) => {
     const g = F.elenco.find((e) => e.vaga === 'GOL');
@@ -94,9 +95,11 @@ export function terminou(d) {
 }
 
 // Resultado de uma cobrança
-export function cobrar(chute, pulo, batedor, goleiro, r) {
+// forca (0-100): forte demais vai por cima; fraco demais o goleiro pega fácil
+export function cobrar(chute, pulo, batedor, goleiro, r, forca = 65) {
   const qual = (batedor.n - 78) / 40; // batedor bom erra menos
-  const pFora = { a: 0.15, b: 0.05 }[altura(chute)] * (coluna(chute) === 'm' ? 0.5 : 1) * Math.max(0.35, 1 - qual);
+  const extraFora = Math.max(0, forca - 82) / 45;
+  const pFora = { a: 0.15, b: 0.05 }[altura(chute)] * (coluna(chute) === 'm' ? 0.5 : 1) * Math.max(0.35, 1 - qual) + extraFora;
   if (r() < pFora) return r() < 0.4 ? 'trave' : 'fora';
   const gkBonus = (goleiro.n - 80) / 100;
   let pDefesa = 0.03;
@@ -104,6 +107,7 @@ export function cobrar(chute, pulo, batedor, goleiro, r) {
     pDefesa = chute === pulo ? 0.8 : 0.4;
     if (coluna(chute) === 'm' && altura(chute) === 'a' && altura(pulo) === 'b') pDefesa = 0.25; // cavadinha por cima
   } else if (coluna(chute) === 'm' || coluna(pulo) === 'm') pDefesa = altura(chute) === 'b' ? 0.12 : 0.05;
+  pDefesa *= forca < 40 ? 1.45 : forca > 70 ? 0.75 : 1;
   pDefesa = Math.min(0.92, Math.max(0, pDefesa + gkBonus - qual * 0.15));
   return r() < pDefesa ? 'defesa' : 'gol';
 }
@@ -124,7 +128,7 @@ function resultadoShootout(ataque, defesa, batedor, goleiro, r) {
 }
 
 // Aplica uma escolha. "bots" = ids de bots (escolhem sozinhos). Devolve o jogo atualizado ou o mesmo.
-export function escolher(g, quem, zona, bots, semente, agora, forcar = false) {
+export function escolher(g, quem, zona, bots, semente, agora, forcar = false, forcaChute = null) {
   if (!g.disputa || !g.penPendente) return g;
   const d = g.disputa;
   const v = vez(g);
@@ -132,21 +136,25 @@ export function escolher(g, quem, zona, bots, semente, agora, forcar = false) {
   const tipo = d.tipo || 'penaltis';
   let chute = opcoes(d, 'chute').includes(d.chute) ? d.chute : null;
   let pulo = opcoes(d, 'pulo').includes(d.pulo) ? d.pulo : null;
+  let forca = Number.isFinite(d.forca) ? d.forca : null;
   const k = d.cob.length;
   if (forcar) {
     chute = chute || escolhaBot(semente, k, 'chute', tipo);
     pulo = pulo || escolhaBot(semente, k, 'pulo', tipo);
-  } else if (quem === v.bate && !chute && opcoes(d, 'chute').includes(zona)) chute = zona;
-  else if (quem === v.defende && !pulo && opcoes(d, 'pulo').includes(zona)) pulo = zona;
+  } else if (quem === v.bate && !chute && opcoes(d, 'chute').includes(zona)) {
+    chute = zona;
+    forca = Number.isFinite(forcaChute) ? Math.max(0, Math.min(100, forcaChute)) : 65;
+  } else if (quem === v.defende && !pulo && opcoes(d, 'pulo').includes(zona)) pulo = zona;
   else return g;
   if (!chute && bots.includes(v.bate)) chute = escolhaBot(semente, k, 'chute', tipo);
+  if (forca == null) forca = 50 + (hash(`${semente}:${k}:forca`) % 36); // bot / sorteio: entre 50 e 85
   if (!pulo && bots.includes(v.defende)) pulo = escolhaBot(semente, k, 'pulo', tipo);
-  if (!chute || !pulo) return { ...g, disputa: { ...d, chute, pulo } };
+  if (!chute || !pulo) return { ...g, disputa: { ...d, chute, pulo, forca: chute ? forca : null } };
 
   const r = rng(hash(`${semente}:${k}:res`));
-  const res = tipo === 'shootout' ? resultadoShootout(chute, pulo, v.batedor, v.goleiro, r) : cobrar(chute, pulo, v.batedor, v.goleiro, r);
-  const cob = [...d.cob, { lado: v.lado, batedor: v.batedor.nome, goleiro: v.goleiro.nome, chute, pulo, res, quando: agora }];
-  const nd = { ...d, cob, chute: null, pulo: null };
+  const res = tipo === 'shootout' ? resultadoShootout(chute, pulo, v.batedor, v.goleiro, r) : cobrar(chute, pulo, v.batedor, v.goleiro, r, forca);
+  const cob = [...d.cob, { lado: v.lado, batedor: v.batedor.nome, goleiro: v.goleiro.nome, chute, pulo, res, forca, quando: agora }];
+  const nd = { ...d, cob, chute: null, pulo: null, forca: null };
   if (!terminou(nd)) return { ...g, disputa: nd };
   const pen = placar(nd);
   return { ...g, disputa: nd, penPendente: false, pen, vence: pen[0] > pen[1] ? g.a : g.b };

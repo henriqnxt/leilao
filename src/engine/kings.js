@@ -87,7 +87,7 @@ export function lancesDaCarta(g, t, carta, min, F, semente) {
     return [...base, { ...lance, nome: alvo ? alvo.nome : '' }];
   }
   if (carta === 'penalti') {
-    const batedor = linha(t)[0] || { nome: '?', n: 75 };
+    const batedor = F[t].elenco.find((e) => e.id === F[t].cobrador && e.vaga !== 'GOL') || linha(t)[0] || { nome: '?', n: 75 };
     const gk = F[outro].elenco.find((e) => e.vaga === 'GOL') || { nome: 'o goleiro', n: 70 };
     const chance = 0.78 + (batedor.n - gk.n) / 200;
     const gol = sorteio(`${semente}:${t}:${min}:pen`) < chance;

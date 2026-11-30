@@ -127,7 +127,7 @@ export function reduzir(s, a) {
     case 'penalti': {
       if (s.fase !== 'campeonato' || !s.camp) return s;
       if (a.sortear && !souHost) return s;
-      return penalti(s, a.de, a.passo, a.jogo, a.zona, a.agora || Date.now(), !!a.sortear);
+      return penalti(s, a.de, a.passo, a.jogo, a.zona, a.agora || Date.now(), !!a.sortear, Number(a.forca));
     }
 
     // regras Kings: usar a carta secreta com o jogo rolando
@@ -164,7 +164,9 @@ export function reduzir(s, a) {
     }
 
     default: {
-      const novo = reduzirLeilao(s, a);
+      // substituição com o jogo rolando: no máximo 3 por partida
+      const acao = a.tipo === 'substituir' && s.fase === 'campeonato' && s.camp && s.camp.aoVivo ? { ...a, limite: 3 } : a;
+      const novo = reduzirLeilao(s, acao);
       // mudou tática/formação com o jogo rolando: o resto da partida é simulado de novo
       if (novo !== s && s.fase === 'campeonato') return reSimular(novo, a.de, a.agora || Date.now());
       return novo;
