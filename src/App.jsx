@@ -5,6 +5,7 @@ import { MAX_TECNICOS } from './engine/state.js';
 import Home from './screens/Home.jsx';
 import Lobby from './screens/Lobby.jsx';
 import Auction from './screens/Auction.jsx';
+import Draft from './screens/Draft.jsx';
 import Escalacao from './screens/Escalacao.jsx';
 import Campeonato from './screens/Campeonato.jsx';
 import Estadio from './components/Estadio.jsx';
@@ -177,7 +178,7 @@ function Sala({ codigo, eu, aoSair }) {
 
   let tela;
   if (estado.fase === 'leilao') {
-    tela = <Auction estado={estado} eu={eu} desvio={desvio} conexao={conexao} enviar={enviar} />;
+    tela = estado.leilao && estado.leilao.draft ? <Draft estado={estado} eu={eu} desvio={desvio} conexao={conexao} enviar={enviar} /> : <Auction estado={estado} eu={eu} desvio={desvio} conexao={conexao} enviar={enviar} />;
   } else if (estado.fase === 'escalacao') {
     tela = <Escalacao estado={estado} eu={eu} souHost={souHost} conexao={conexao} enviar={enviar} />;
   } else if (estado.fase === 'campeonato') {
