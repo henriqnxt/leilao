@@ -105,7 +105,7 @@ function montarJogadas(g, A, B, taticas) {
   return toques.sort((x, y) => x.t - y.t);
 }
 
-const TEXTO = { gol: 'GOL!', defesa: 'Defesa de', trave: 'Na trave!', fora: 'Pra fora', amarelo: 'Amarelo', vermelho: 'Expulso!', carta: 'Carta:', dado: 'Dado:', anulado: 'VAR anulou' };
+const TEXTO = { gol: 'GOL!', defesa: 'Defesa de', trave: 'Na trave!', fora: 'Pra fora', amarelo: 'Amarelo', vermelho: 'Expulso!', carta: 'Carta:', dado: 'Dado:', anulado: 'VAR anulou', lesao: 'Lesão:' };
 const sigla = (n) => n.replace(/ Bot$/, '').slice(0, 3).toUpperCase();
 
 export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
@@ -173,7 +173,7 @@ export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
     const puxa = p.vaga === 'GOL' ? 0 : (bola.y - p.y) * 0.12;
     return { x: p.x + dir * sobe + Math.sin(t * 0.8 + k2) * 0.8, y: p.y + puxa + Math.cos(t * 0.7 + k2 * 1.7) * 0.8 };
   };
-  const fora = (t) => g.lances.filter((l) => l.tipo === 'vermelho' && l.t === t && l.min <= min).map((l) => curto(l.nome));
+  const fora = (t) => g.lances.filter((l) => (l.tipo === 'vermelho' || l.tipo === 'lesao') && l.t === t && l.min <= min).map((l) => curto(l.nome));
   const amarelo = (t) => g.lances.filter((l) => l.tipo === 'amarelo' && l.t === t && l.min <= min).map((l) => curto(l.nome));
   // dado: só N de linha ficam em campo (mais o goleiro)
   const noDado = (lista, i) => {
@@ -341,7 +341,7 @@ export default function AoVivo({ passo, inicio, estado, eu, nome, cor }) {
             <span>
               {l.tipo === 'amarelo' || l.tipo === 'vermelho' ? <i className={`cartao ${l.tipo}`} /> : null}
               <b>{l.tipo === 'gol' && l.vale > 1 ? 'GOL DOBRO!' : TEXTO[l.tipo]}</b>{' '}
-              {l.tipo === 'defesa' ? `${l.gk} pega o chute de ${l.nome}` : l.tipo === 'carta' ? CARTAS[l.carta].nome : l.tipo === 'dado' ? `${l.n} contra ${l.n}` : l.nome}
+              {l.tipo === 'defesa' ? `${l.gk} pega o chute de ${l.nome}` : l.tipo === 'carta' ? CARTAS[l.carta].nome : l.tipo === 'dado' ? `${l.n} contra ${l.n}` : l.tipo === 'lesao' ? `${l.nome} sai${l.entra ? `, entra ${l.entra}` : ''}` : l.nome}
               {l.motivo ? <span className="como"> · {l.motivo}</span> : null}
               {l.como ? <span className="como"> · {l.como}</span> : null}
               {l.t && <span style={{ color: 'var(--mute)' }}> · {nome(l.t)}</span>}

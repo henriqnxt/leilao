@@ -86,6 +86,34 @@ function Batedor({ cor, numero, chutou }) {
   );
 }
 
+// Barra de força: sobe e desce; toque para chutar. Forte demais vai por cima, fraco demais o goleiro pega.
+function BarraForca({ onChutar }) {
+  const [v, setV] = useState(0);
+  const ini = useRef(Date.now());
+  useEffect(() => {
+    let id;
+    const passo = () => {
+      const t = ((Date.now() - ini.current) % 1400) / 1400;
+      setV(Math.round((t < 0.5 ? t * 2 : 2 - t * 2) * 100));
+      id = requestAnimationFrame(passo);
+    };
+    id = requestAnimationFrame(passo);
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return (
+    <div className="barra-forca">
+      <div className="bf-trilho">
+        <i className="bf-zona" />
+        <b style={{ width: `${v}%` }} />
+      </div>
+      <button type="button" className="btn ouro" onClick={() => onChutar(v)}>
+        Chutar! <small>força {v}</small>
+      </button>
+      <p className="dica">Faixa verde é o ponto certo. Forte demais vai por cima; fraco o goleiro pega.</p>
+    </div>
+  );
+}
+
 function Bolinhas({ cob, lado, total }) {
   const minhas = cob.filter((c) => c.lado === lado);
   const n = total;
@@ -152,11 +180,23 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
   const [marcada, setMarcada] = useState(null);
   useEffect(() => setMarcada(null), [d.cob.length]);
 
+  // pênalti normal: quem bate escolhe o canto e depois para a barra de força
+  const [mirando, setMirando] = useState(null);
+  useEffect(() => setMirando(null), [d.cob.length]);
   const tocar = (z) => {
     if (!podeTocar) return;
     setMarcada(z);
     som('lance');
+    if (souBatedor && d.tipo !== 'shootout') {
+      setMirando(z);
+      return;
+    }
     enviar({ tipo: 'penalti', passo, jogo, zona: z });
+  };
+  const chutar = (forca) => {
+    if (!mirando) return;
+    enviar({ tipo: 'penalti', passo, jogo, zona: mirando, forca });
+    setMirando(null);
   };
 
   const shoot = d.tipo === 'shootout';
@@ -286,6 +326,7 @@ export default function Penaltis({ g, passo, jogo, eu, nome, cor, enviar, souHos
       </div>
 
       {instrucao && <p className="pen-instr">{instrucao}</p>}
+      {mirando && podeTocar && <BarraForca onChutar={chutar} />}
       {shoot && podeTocar && (
         <div className="shoot-ops">
           {Object.entries(souBatedor ? ATAQUE : DEFESA).map(([k, txt]) => (
