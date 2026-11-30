@@ -1,7 +1,7 @@
 // Regras da sala. Funções puras: recebem o estado e uma ação, devolvem o novo estado.
 // Só o host roda isto "valendo"; os outros recebem o resultado pronto.
-import { iniciarLeilao, reduzirLeilao } from './auction.js';
-import { jogarProximo, jogarTudo, montarCampeonato, penalti, reSimular } from './campeonato.js';
+import { iniciarLeilao, reduzirLeilao, RITMOS } from './auction.js';
+import { jogarProximo, jogarTudo, montarCampeonato, penalti, reSimular, usarCarta } from './campeonato.js';
 
 export const MAX_TECNICOS = 16;
 export const MIN_TECNICOS = 2; // conta bots: dá para jogar sozinho contra bots
@@ -47,7 +47,7 @@ export function novaSala(codigo, dono) {
     v: 1, // sobe a cada mudança de estado
     hostId: dono.id,
     fase: 'lobby',
-    config: { modo: 'br', stats: true, emCampo: 11, formato: 'ambos' },
+    config: { modo: 'br', stats: true, emCampo: 11, formato: 'ambos', ritmo: 'normal', kings: false },
     tecnicos: [{ id: dono.id, nome: limparNome(dono.nome) }],
   };
 }
@@ -100,7 +100,9 @@ export function reduzir(s, a) {
       if (typeof a.stats === 'boolean') c.stats = a.stats;
       if (vale(EM_CAMPO, a.emCampo)) c.emCampo = a.emCampo;
       if (vale(FORMATOS, a.formato)) c.formato = a.formato;
-      if (['modo', 'stats', 'emCampo', 'formato'].every((k) => c[k] === s.config[k])) return s;
+      if (RITMOS[a.ritmo]) c.ritmo = a.ritmo;
+      if (typeof a.kings === 'boolean') c.kings = a.kings;
+      if (['modo', 'stats', 'emCampo', 'formato', 'ritmo', 'kings'].every((k) => c[k] === s.config[k])) return s;
       return { ...s, config: c };
     }
 
@@ -125,6 +127,12 @@ export function reduzir(s, a) {
       if (s.fase !== 'campeonato' || !s.camp) return s;
       if (a.sortear && !souHost) return s;
       return penalti(s, a.de, a.passo, a.jogo, a.zona, a.agora || Date.now(), !!a.sortear);
+    }
+
+    // regras Kings: usar a carta secreta com o jogo rolando
+    case 'carta': {
+      if (s.fase !== 'campeonato' || !s.camp) return s;
+      return usarCarta(s, a.de, a.carta, a.agora || Date.now());
     }
 
     case 'fimAoVivo': {

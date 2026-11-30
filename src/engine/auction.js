@@ -12,6 +12,14 @@ export const INTRO = 2800; // apresentação do jogador antes de abrir os lances
 export const PAUSA_VENDIDO = 5000; // depois do martelo, 5 s até o próximo
 export const PAUSA_SEM_LANCE = 1500;
 
+// Ritmo do leilão (o dono escolhe no lobby). Turbo deixa a partida bem mais curta.
+export const RITMOS = {
+  turbo: { nome: 'Turbo', intro: 1600, tempo: 6000, teto: 4000, vendido: 2600, semLance: 700, abandono: 3000, folga: 0.8 },
+  normal: { nome: 'Normal', intro: 2200, tempo: 8000, teto: 5000, vendido: 3600, semLance: 1000, abandono: 4500, folga: 0.9 },
+  classico: { nome: 'Clássico', intro: INTRO, tempo: TEMPO_INICIAL, teto: TETO_LANCE, vendido: PAUSA_VENDIDO, semLance: PAUSA_SEM_LANCE, abandono: null, folga: 1 },
+};
+export const ritmoDe = (s) => RITMOS[(s.config && s.config.ritmo) || 'normal'] || RITMOS.normal;
+
 function embaralhar(lista) {
   const a = [...lista];
   for (let i = a.length - 1; i > 0; i -= 1) {
@@ -77,7 +85,8 @@ function colocar(vagas, posicoes, id) {
 }
 
 function lote(L, i, agora) {
-  return { ...L, i, lance: 0, lider: null, passaram: [], inicio: agora + INTRO, fim: agora + INTRO + TEMPO_INICIAL, batido: null, proximoEm: null };
+  const R = L.ritmo || RITMOS.classico;
+  return { ...L, i, lance: 0, lider: null, passaram: [], inicio: agora + R.intro, fim: agora + R.intro + R.tempo, batido: null, proximoEm: null };
 }
 
 // Quantos jogadores entram no leilão desta partida, por setor.
@@ -88,12 +97,16 @@ export const FOLGA = 1.5;
 // Sobra por setor: pouca sobra de defensor, mais sobra de meia e atacante (os mais disputados).
 const FOLGA_SETOR = { GOL: 1.2, DEF: 1.05, MEI: 1.4, ATA: 1.5 };
 
-export function tamanhoDoPote(nTecnicos, emCampo) {
+// sobra extra pela folga do ritmo (turbo traz menos sobra), mas nunca abaixo das vagas + 1
+const quantos = (nTecnicos, k, setor, folga) => Math.max(nTecnicos * k + 1, Math.ceil(nTecnicos * k * (1 + (FOLGA_SETOR[setor] - 1) * folga)) + 1);
+
+export function tamanhoDoPote(nTecnicos, emCampo, ritmo = 'normal') {
   const v = VAGAS_SETOR[emCampo] || VAGAS_SETOR[11];
-  return Object.entries(v).reduce((a, [setor, k]) => a + Math.ceil(nTecnicos * k * FOLGA_SETOR[setor]) + 1, 0);
+  const f = (RITMOS[ritmo] || RITMOS.normal).folga;
+  return Object.entries(v).reduce((a, [setor, k]) => a + quantos(nTecnicos, k, setor, f), 0);
 }
 
-function sortearPote(modo, nTecnicos, emCampo, recentes = []) {
+function sortearPote(modo, nTecnicos, emCampo, recentes = [], folga = 1) {
   const v = VAGAS_SETOR[emCampo] || VAGAS_SETOR[11];
   // quem saiu na partida anterior da sala vai pro fim da fila do sorteio: cada partida é diferente
   const ja = new Set(recentes);
@@ -101,7 +114,7 @@ function sortearPote(modo, nTecnicos, emCampo, recentes = []) {
   const todos = [...mist.filter((id) => !ja.has(id)), ...mist.filter((id) => ja.has(id))];
   const pote = [];
   Object.entries(v).forEach(([setor, k]) => {
-    const quer = Math.ceil(nTecnicos * k * FOLGA_SETOR[setor]) + 1;
+    const quer = quantos(nTecnicos, k, setor, folga);
     pote.push(...todos.filter((id) => SETOR[jogador(id).pos] === setor).slice(0, quer));
   });
   return embaralhar(pote);
@@ -114,8 +127,9 @@ export function iniciarLeilao(s, agora) {
   s.tecnicos.forEach((t) => {
     times[t.id] = { caixa: CAIXA, formacao, vagas: Array(emCampo).fill(null), pagos: {} };
   });
-  const fila = sortearPote(modo, s.tecnicos.length, emCampo, s.recentes && s.recentes.modo === modo ? s.recentes.ids : []);
-  return { ...s, fase: 'leilao', times, recentes: { modo, ids: fila }, leilao: lote({ fila }, 0, agora) };
+  const R = ritmoDe(s);
+  const fila = sortearPote(modo, s.tecnicos.length, emCampo, s.recentes && s.recentes.modo === modo ? s.recentes.ids : [], R.folga);
+  return { ...s, fase: 'leilao', times, recentes: { modo, ids: fila }, leilao: lote({ fila, ritmo: R }, 0, agora) };
 }
 
 // ===== Bots =====
@@ -167,7 +181,8 @@ export function botsAgem(s, agora) {
       continue;
     }
     // age com calma: mais provável quando o relógio aperta
-    const chance = resta < 2500 ? 0.5 : resta < 5000 ? 0.18 : 0.06;
+    const R = L2.ritmo || RITMOS.classico;
+    const chance = !L2.lider ? 0.3 : resta < 2500 ? 0.5 : resta < R.teto ? 0.18 : 0.06;
     if (Math.random() < chance) {
       const pulo = Math.random() < 0.25 ? 5 : 1;
       novo = reduzirLeilao(novo, { tipo: 'lance', de: tec.id, valor: Math.min(teto, L2.lance + pulo), agora });
@@ -244,16 +259,19 @@ export function avancar(s, agora) {
 
   if (L.batido) return agora >= L.proximoEm ? proximoLote(s, agora) : s;
   if (agora < L.inicio) return s;
-  if (agora < L.fim && interessados(s).length > 0) return s;
+  const R = L.ritmo || RITMOS.classico;
+  // ninguém deu lance logo de cara: o jogador sai sem dono (no turbo/normal)
+  const abandonado = !L.lider && R.abandono && agora >= L.inicio + R.abandono;
+  if (!abandonado && agora < L.fim && interessados(s).length > 0) return s;
 
   const id = L.fila[L.i];
   if (!L.lider) {
-    return { ...s, leilao: { ...L, batido: { id, por: null, valor: 0 }, proximoEm: agora + PAUSA_SEM_LANCE } };
+    return { ...s, leilao: { ...L, batido: { id, por: null, valor: 0 }, proximoEm: agora + R.semLance } };
   }
   const t = s.times[L.lider];
   const vagas = colocar(t.vagas, posicoesDo(s, t), id);
   const times = { ...s.times, [L.lider]: { ...t, caixa: t.caixa - L.lance, vagas, pagos: { ...t.pagos, [id]: L.lance } } };
-  return { ...s, times, leilao: { ...L, batido: { id, por: L.lider, valor: L.lance }, proximoEm: agora + PAUSA_VENDIDO } };
+  return { ...s, times, leilao: { ...L, batido: { id, por: L.lider, valor: L.lance }, proximoEm: agora + R.vendido } };
 }
 
 export function reduzirLeilao(s, a) {
@@ -273,7 +291,8 @@ export function reduzirLeilao(s, a) {
       if (!cabe(s, a.de, L.fila[L.i])) return s;
       // +1 s por lance, sem passar de 5 s (e sem tirar tempo de ninguém)
       const resta = Math.max(0, L.fim - a.agora);
-      const novoResta = Math.max(resta, Math.min(resta + 1000, TETO_LANCE));
+      const teto = (L.ritmo || RITMOS.classico).teto;
+      const novoResta = Math.max(resta, Math.min(resta + 1000, teto));
       return { ...s, leilao: { ...L, lance: valor, lider: a.de, fim: a.agora + novoResta } };
     }
 

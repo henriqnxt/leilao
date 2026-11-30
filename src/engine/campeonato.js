@@ -7,6 +7,7 @@ import { notaNaVaga, SETOR } from './posicoes.js';
 import { encaixe, melhorEstilo, TATICA_PADRAO, valida } from './tatica.js';
 import { efeitos } from './instrucoes.js';
 import { escolher, novaDisputa, resolverTudo } from './penaltis.js';
+import { DADO_MULT, MIN_DADO, cartasDisponiveis, expulsaoAtiva, lancesDaCarta, rolarDado, sorteio, sortearCartas, valorDoGol } from './kings.js';
 
 export const DURACAO = 60000; // 90 minutos em 60 s na tela
 const BLOCO = 5; // a partida é simulada de 5 em 5 minutos
@@ -155,7 +156,11 @@ export function jogar(s, a, b, mata, semente, desde = 0, anteriores = [], intera
 
   // estado vindo dos minutos já jogados
   const lances = anteriores.filter((l) => l.min <= desde);
-  const gols = (t) => lances.filter((l) => l.tipo === 'gol' && l.t === t).length;
+  const gols = (t) => lances.filter((l) => l.tipo === 'gol' && l.t === t).reduce((x, l) => x + (l.vale || 1), 0);
+  const kings = !!(s.config && s.config.kings);
+  const sem = s.camp ? s.camp.semente : 0;
+  const jaDado = lances.find((l) => l.tipo === 'dado');
+  const dado = kings ? (jaDado ? jaDado.n : rolarDado(sem, a, b, s.config.emCampo)) : null;
   const expulsos = (t) => lances.filter((l) => l.tipo === 'vermelho' && l.t === t).map((l) => l.nome);
   const amarelados = (t) => lances.filter((l) => l.tipo === 'amarelo' && l.t === t).map((l) => l.nome);
 
@@ -180,13 +185,24 @@ export function jogar(s, a, b, mata, semente, desde = 0, anteriores = [], intera
     const eb = expulsos(b).length;
     fa *= 0.78 ** ea * 1.25 ** eb;
     fb *= 0.78 ** eb * 1.25 ** ea;
+    if (kings) {
+      // carta "fora por 5 min": quem usou ataca mais, o outro ataca menos
+      if (expulsaoAtiva(lances, a, de, ate)) { fa *= 1.3; fb *= 0.72; }
+      if (expulsaoAtiva(lances, b, de, ate)) { fb *= 1.3; fa *= 0.72; }
+      // o dado: do minuto 80 em diante o jogo abre (1x1, 2x2...)
+      if (ini >= MIN_DADO) { fa *= DADO_MULT[dado]; fb *= DADO_MULT[dado]; }
+    }
 
     const minuto = () => de + Math.floor(r() * (ate - de + 1));
     const novos = [];
     [[a, b, la * fa], [b, a, lb * fb]].forEach(([t, outro, l]) => {
       const fora = expulsos(t);
       const elenco = F[t].elenco.filter((e) => !fora.includes(e.nome));
-      for (let k = poisson(r, l * frac); k > 0; k -= 1) novos.push({ t, nome: artilheiro(r, elenco), min: minuto(), tipo: 'gol', como: como(t) });
+      for (let k = poisson(r, l * frac); k > 0; k -= 1) {
+        const m = minuto();
+        const vale = valorDoGol(lances, t, m, kings);
+        novos.push(vale > 1 ? { t, nome: artilheiro(r, elenco), min: m, tipo: 'gol', como: como(t), vale } : { t, nome: artilheiro(r, elenco), min: m, tipo: 'gol', como: como(t) });
+      }
       for (let k = poisson(r, l * frac * 1.8); k > 0; k -= 1) {
         const x = r();
         novos.push({ t, nome: artilheiro(r, elenco), min: minuto(), tipo: x < 0.45 ? 'defesa' : x < 0.6 ? 'trave' : 'fora', gk: goleiro(outro), como: como(t) });
@@ -214,17 +230,18 @@ export function jogar(s, a, b, mata, semente, desde = 0, anteriores = [], intera
     });
     lances.push(...valido);
   }
+  if (kings && !jaDado) lances.push({ t: null, min: MIN_DADO, tipo: 'dado', n: dado });
   lances.sort((x, y) => x.min - y.min);
   const ga = gols(a);
   const gb = gols(b);
-  const golsLista = lances.filter((l) => l.tipo === 'gol').map(({ t, nome, min }) => ({ t, nome, min }));
+  const golsLista = lances.filter((l) => l.tipo === 'gol').map(({ t, nome, min, vale }) => (vale > 1 ? { t, nome, min, vale } : { t, nome, min }));
   const bonusPosse = (t) => (t.estilo === 'posse' ? 8 : t.estilo === 'contra' ? -6 : 0) + (t.marcacao === 'alta' ? 3 : t.marcacao === 'recuada' ? -4 : 0);
   const posse = Math.round(Math.min(72, Math.max(28, 50 + (F[a].MEI - F[b].MEI) * 1.2 + bonusPosse(ta) + F[a].mods.posse * 1.5 - bonusPosse(tb) - F[b].mods.posse * 1.5 + (expulsos(b).length - expulsos(a).length) * 5)));
   const jogo = { a, b, ga, gb, gols: golsLista, lances, posse, taticas: { [a]: ta, [b]: tb }, formacoes: { [a]: s.times[a].formacao, [b]: s.times[b].formacao } };
   if (mata && ga === gb && interativo) {
     // tem gente de verdade no jogo: pênaltis batidos um a um, com escolha de canto
     jogo.penPendente = true;
-    jogo.disputa = novaDisputa(F[a], F[b]);
+    jogo.disputa = novaDisputa(F[a], F[b], kings ? 'shootout' : 'penaltis');
     jogo.vence = null;
     return jogo;
   }
@@ -373,17 +390,108 @@ function resolverPendentes(s, agora) {
   return { ...s, camp: c };
 }
 
+// ===== Cartas secretas (Kings) =====
+// Refaz o jogo a partir do minuto em que alguém usa uma carta.
+function aplicarCarta(s, g, mata, tid, carta, min, interativo) {
+  const F = { [g.a]: forca(s, g.a), [g.b]: forca(s, g.b) };
+  const sem = s.camp ? s.camp.semente : 0;
+  const lances = lancesDaCarta(g, tid, carta, min, F, `${sem}:${g.a}:${g.b}`);
+  if (!lances) return g;
+  const novo = jogar(s, g.a, g.b, mata, hash(`${sem}:${g.a}:${g.b}:carta:${tid}:${min}`), min, lances, interativo);
+  return { ...novo, cartas: g.cartas, planoBot: g.planoBot, mudou: g.mudou };
+}
+
+// Bots usam a carta num minuto sorteado (de novo, se o jogo foi refeito antes disso)
+function cartasDosBots(s, g, mata, desde, interativo) {
+  if (!g.cartas || !g.planoBot) return g;
+  let atual = g;
+  Object.entries(g.planoBot)
+    .sort((x, y) => x[1] - y[1])
+    .forEach(([tid, min]) => {
+      if (min <= desde) return;
+      const disp = cartasDisponiveis(atual, tid, min);
+      if (!disp.length) return;
+      atual = aplicarCarta(s, atual, mata, tid, disp[0], min, interativo);
+    });
+  return atual;
+}
+
+function comKings(s, g, mata, semente, interativo) {
+  if (!s.config.kings || g.folga) return g;
+  const cartas = sortearCartas(semente, g.a, g.b);
+  const planoBot = {};
+  [g.a, g.b].forEach((t) => {
+    if (ehBot(s, t)) planoBot[t] = 15 + Math.floor(sorteio(`${semente}:${t}:quando`) * 70);
+  });
+  return cartasDosBots(s, { ...g, cartas, planoBot }, mata, 0, interativo);
+}
+
+// Um técnico usa a carta no jogo ao vivo
+export function usarCarta(s, tid, carta, agora) {
+  const camp = s.camp;
+  if (!camp || !camp.aoVivo || !s.config.kings) return s;
+  const minuto = Math.floor(((agora - camp.aoVivo.inicio) / DURACAO) * 90);
+  if (minuto < 1 || minuto >= 89) return s;
+  const passo = camp.passos[camp.aoVivo.passo];
+  const k = passo.jogos.findIndex((g) => !g.folga && (g.a === tid || g.b === tid));
+  if (k < 0) return s;
+  const g = passo.jogos[k];
+  const mata = passo.tipo === 'mata';
+  let novo = aplicarCarta(s, g, mata, tid, carta, minuto, temHumano(s, g.a, g.b));
+  if (novo === g) return s;
+  novo = cartasDosBots(s, novo, mata, minuto, temHumano(s, g.a, g.b));
+  const jogos = passo.jogos.map((x, i) => (i === k ? novo : x));
+  const passos = camp.passos.map((p, i) => (i === camp.aoVivo.passo ? { ...p, jogos } : p));
+  let c = { ...camp, passos };
+  c = { ...c, campeao: campeaoDe(s, c) };
+  return { ...s, camp: c };
+}
+
+export const minutoAoVivo = (camp, agora) => (camp && camp.aoVivo ? Math.floor(((agora - camp.aoVivo.inicio) / DURACAO) * 90) : -1);
+
+// Jogo que já passou da tela não precisa de todos os lances: fica só gol e cartão (sala mais leve)
+const MANTER = ['gol', 'amarelo', 'vermelho', 'carta', 'dado'];
+function compactar(p) {
+  if (p.compacto) return p;
+  return {
+    ...p,
+    compacto: true,
+    jogos: p.jogos.map((g) => {
+      if (!g.lances) return g;
+      const { taticas, formacoes, ...resto } = g;
+      // gol já está em "gols"; dos outros lances fica só o essencial
+      const lances = g.lances.filter((l) => MANTER.includes(l.tipo) && l.tipo !== 'gol').map(({ t, nome, min, tipo, carta, n }) => ({ t, nome, min, tipo, ...(carta ? { carta } : {}), ...(n ? { n } : {}) }));
+      return { ...resto, lances };
+    }),
+  };
+}
+
+// O que vai pela rede: esconde a escolha de canto/pulo dos pênaltis até a cobrança acontecer
+export function publico(s) {
+  if (!s || !s.camp || !pendentes(s.camp).length) return s;
+  const passos = s.camp.passos.map((p) => (p.jogos.some((g) => g.penPendente)
+    ? { ...p, jogos: p.jogos.map((g) => (g.penPendente && g.disputa ? { ...g, disputa: { ...g.disputa, chute: g.disputa.chute ? true : null, pulo: g.disputa.pulo ? true : null } } : g)) }
+    : p));
+  return { ...s, camp: { ...s.camp, passos } };
+}
+
 // Joga a próxima rodada/fase com as escalações e táticas atuais
 export function jogarProximo(s, agora, auto = false) {
   let camp = s.camp;
   if (pendentes(camp).length) return s;
+  camp = { ...camp, passos: camp.passos.map((p, i) => (i < camp.visto ? compactar(p) : p)) };
   if (camp.visto >= camp.passos.length) {
     const f = proximaFase(s, camp);
     if (!f) return s;
     camp = { ...camp, passos: [...camp.passos, f] };
   }
   const passo = camp.passos[camp.visto];
-  const jogos = passo.jogos.map((g) => (g.folga ? g : jogar(s, g.a, g.b, passo.tipo === 'mata', hash(`${camp.semente}:${camp.visto}:${g.a}:${g.b}`), 0, [], !auto && temHumano(s, g.a, g.b))));
+  const jogos = passo.jogos.map((g) => {
+    if (g.folga) return g;
+    const sem = hash(`${camp.semente}:${camp.visto}:${g.a}:${g.b}`);
+    const inter = !auto && temHumano(s, g.a, g.b);
+    return comKings(s, jogar(s, g.a, g.b, passo.tipo === 'mata', sem, 0, [], inter), passo.tipo === 'mata', sem, inter);
+  });
   const passos = camp.passos.map((p, i) => (i === camp.visto ? { ...p, jogos, simulado: true } : p));
   let novo = { ...camp, passos, visto: camp.visto + 1, aoVivo: { passo: camp.visto, inicio: agora } };
   novo = { ...novo, campeao: campeaoDe(s, novo) };
@@ -412,7 +520,9 @@ export function reSimular(s, tid, agora) {
   const k = passo.jogos.findIndex((g) => !g.folga && (g.a === tid || g.b === tid));
   if (k < 0) return s;
   const g = passo.jogos[k];
-  const novo = jogar(s, g.a, g.b, passo.tipo === 'mata', hash(`${camp.semente}:${camp.aoVivo.passo}:${g.a}:${g.b}:${minuto}:${agora}`), minuto, g.lances, temHumano(s, g.a, g.b));
+  const inter = temHumano(s, g.a, g.b);
+  let novo = jogar(s, g.a, g.b, passo.tipo === 'mata', hash(`${camp.semente}:${camp.aoVivo.passo}:${g.a}:${g.b}:${minuto}:${agora}`), minuto, g.lances, inter);
+  novo = cartasDosBots(s, { ...novo, cartas: g.cartas, planoBot: g.planoBot }, passo.tipo === 'mata', minuto, inter);
   const jogos = passo.jogos.map((x, i) => (i === k ? { ...novo, mudou: (g.mudou || 0) + 1 } : x));
   const passos = camp.passos.map((p, i) => (i === camp.aoVivo.passo ? { ...p, jogos } : p));
   let c = { ...camp, passos };

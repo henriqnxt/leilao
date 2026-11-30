@@ -2,7 +2,13 @@
 // goleiro pula. Sem relógio: cada cobrança espera os dois escolherem. Bot escolhe na hora.
 
 // Zonas do gol vistas de quem bate: esquerda / meio / direita, alto / baixo.
+import { ATAQUE, DEFESA, chanceShootout } from './kings.js';
+
 export const ZONAS = ['ea', 'ma', 'da', 'eb', 'mb', 'db'];
+// No shootout (regras Kings) quem ataca escolhe a jogada e o goleiro escolhe como reage
+const OPC = { penaltis: { chute: ZONAS, pulo: ZONAS }, shootout: { chute: Object.keys(ATAQUE), pulo: Object.keys(DEFESA) } };
+const opcoes = (d, papel) => OPC[d.tipo || 'penaltis'][papel];
+export const porTime = (d) => (d.tipo === 'shootout' ? 3 : 5);
 export const NOME_ZONA = { ea: 'alto à esquerda', ma: 'alto no meio', da: 'alto à direita', eb: 'rasteiro à esquerda', mb: 'rasteiro no meio', db: 'rasteiro à direita' };
 export const coluna = (z) => z[0];
 export const altura = (z) => z[1];
@@ -37,7 +43,7 @@ const PESO_CHUTE = { ea: 1.3, ma: 0.5, da: 1.3, eb: 2, mb: 0.7, db: 2 };
 const PESO_PULO = { ea: 1, ma: 0.4, da: 1, eb: 1.8, mb: 0.9, db: 1.8 };
 
 // Monta a disputa a partir das forças dos dois times (lista de batedores e goleiros).
-export function novaDisputa(Fa, Fb) {
+export function novaDisputa(Fa, Fb, tipo = 'penaltis') {
   const batedores = (F) => F.elenco
     .filter((e) => e.vaga !== 'GOL')
     .sort((x, y) => y.n - x.n)
@@ -46,7 +52,7 @@ export function novaDisputa(Fa, Fb) {
     const g = F.elenco.find((e) => e.vaga === 'GOL');
     return g ? { nome: g.nome, n: g.n } : { nome: 'Goleiro', n: 65 };
   };
-  return { bat: { a: batedores(Fa), b: batedores(Fb) }, gk: { a: goleiro(Fa), b: goleiro(Fb) }, cob: [], chute: null, pulo: null };
+  return { tipo, bat: { a: batedores(Fa), b: batedores(Fb) }, gk: { a: goleiro(Fa), b: goleiro(Fb) }, cob: [], chute: null, pulo: null };
 }
 
 // De quem é a vez: o time "a" começa batendo.
@@ -77,11 +83,12 @@ export function terminou(d) {
   const n = d.cob.length;
   const [pa, pb] = placar(d);
   const ja = { a: Math.ceil(n / 2), b: Math.floor(n / 2) };
-  if (n <= 10) {
-    const restaA = 5 - ja.a;
-    const restaB = 5 - ja.b;
+  const N = porTime(d);
+  if (n <= N * 2) {
+    const restaA = N - ja.a;
+    const restaB = N - ja.b;
     if (pa + restaA < pb || pb + restaB < pa) return true;
-    return n === 10 && pa !== pb;
+    return n === N * 2 && pa !== pb;
   }
   return n % 2 === 0 && pa !== pb;
 }
@@ -101,8 +108,19 @@ export function cobrar(chute, pulo, batedor, goleiro, r) {
   return r() < pDefesa ? 'defesa' : 'gol';
 }
 
-export function escolhaBot(semente, k, papel) {
+export function escolhaBot(semente, k, papel, tipo = 'penaltis') {
+  if (tipo === 'shootout') {
+    const l = OPC.shootout[papel];
+    return l[hash(`${semente}:${k}:${papel}:s`) % l.length];
+  }
   return sortear(rng(hash(`${semente}:${k}:${papel}`)), papel === 'chute' ? PESO_CHUTE : PESO_PULO);
+}
+
+function resultadoShootout(ataque, defesa, batedor, goleiro, r) {
+  if (r() < chanceShootout(ataque, defesa, batedor, goleiro)) return 'gol';
+  if (ataque === 'chutar' && r() < 0.35) return r() < 0.4 ? 'trave' : 'fora';
+  if (ataque === 'cavadinha' && r() < 0.3) return 'fora';
+  return 'defesa';
 }
 
 // Aplica uma escolha. "bots" = ids de bots (escolhem sozinhos). Devolve o jogo atualizado ou o mesmo.
@@ -110,22 +128,23 @@ export function escolher(g, quem, zona, bots, semente, agora, forcar = false) {
   if (!g.disputa || !g.penPendente) return g;
   const d = g.disputa;
   const v = vez(g);
-  let { chute, pulo } = d;
+  // "true" é só o aviso de que alguém escolheu (vem assim pela rede); o valor real fica com o host
+  const tipo = d.tipo || 'penaltis';
+  let chute = opcoes(d, 'chute').includes(d.chute) ? d.chute : null;
+  let pulo = opcoes(d, 'pulo').includes(d.pulo) ? d.pulo : null;
   const k = d.cob.length;
   if (forcar) {
-    chute = chute || escolhaBot(semente, k, 'chute');
-    pulo = pulo || escolhaBot(semente, k, 'pulo');
-  } else {
-    if (!ZONAS.includes(zona)) return g;
-    if (quem === v.bate && !chute) chute = zona;
-    else if (quem === v.defende && !pulo) pulo = zona;
-    else return g;
-  }
-  if (!chute && bots.includes(v.bate)) chute = escolhaBot(semente, k, 'chute');
-  if (!pulo && bots.includes(v.defende)) pulo = escolhaBot(semente, k, 'pulo');
+    chute = chute || escolhaBot(semente, k, 'chute', tipo);
+    pulo = pulo || escolhaBot(semente, k, 'pulo', tipo);
+  } else if (quem === v.bate && !chute && opcoes(d, 'chute').includes(zona)) chute = zona;
+  else if (quem === v.defende && !pulo && opcoes(d, 'pulo').includes(zona)) pulo = zona;
+  else return g;
+  if (!chute && bots.includes(v.bate)) chute = escolhaBot(semente, k, 'chute', tipo);
+  if (!pulo && bots.includes(v.defende)) pulo = escolhaBot(semente, k, 'pulo', tipo);
   if (!chute || !pulo) return { ...g, disputa: { ...d, chute, pulo } };
 
-  const res = cobrar(chute, pulo, v.batedor, v.goleiro, rng(hash(`${semente}:${k}:res`)));
+  const r = rng(hash(`${semente}:${k}:res`));
+  const res = tipo === 'shootout' ? resultadoShootout(chute, pulo, v.batedor, v.goleiro, r) : cobrar(chute, pulo, v.batedor, v.goleiro, r);
   const cob = [...d.cob, { lado: v.lado, batedor: v.batedor.nome, goleiro: v.goleiro.nome, chute, pulo, res, quando: agora }];
   const nd = { ...d, cob, chute: null, pulo: null };
   if (!terminou(nd)) return { ...g, disputa: nd };
