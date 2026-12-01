@@ -58,9 +58,9 @@ export function conectarSala({ cliente, codigo, eu, criar, aoMudar }) {
   let ultimaBatida = 0;
   let desvio = 0; // meu relógio menos o relógio do host (para mostrar a contagem certa)
 
-  const canal = cliente.channel(`sala:${codigo}`, {
-    config: { broadcast: { self: false }, presence: { key: eu.id } },
-  });
+  let canal = null;
+  let ultimoStatus = 'nenhum';
+  let refazendo = null;
 
   const souHost = () => !!estado && estado.hostId === eu.id;
   const estouDentro = () => !!estado && estado.tecnicos.some((t) => t.id === eu.id);
@@ -109,53 +109,110 @@ export function conectarSala({ cliente, codigo, eu, criar, aoMudar }) {
     avisar();
   }
 
-  canal.on('broadcast', { event: 'estado' }, ({ payload }) => {
-    if (fechado || !payload || payload.codigo !== codigo) return;
-    const { _t, ...novo } = payload;
-    if (!estado || maisNovo(novo, estado)) {
-      estado = novo;
-      if (_t) desvio = Date.now() - _t;
-      vazia = false;
-      ultimoHost = Date.now();
-      conferirVaga();
+  // Mostra na tela o motivo de não conectar (para dar pra ver no celular, sem console)
+  function diagnostico(txt) {
+    try {
+      let el = document.getElementById('diag-rede');
+      if (!txt) {
+        if (el) el.remove();
+        return;
+      }
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'diag-rede';
+        el.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;padding:8px 10px;border-radius:8px;background:#000c;color:#ffd76a;font:12px/1.35 monospace;word-break:break-word;pointer-events:none';
+        document.body.appendChild(el);
+      }
+      const sock = cliente.realtime && cliente.realtime.connectionState ? cliente.realtime.connectionState() : '?';
+      el.textContent = `Rede: ${txt} · socket: ${sock}`;
+    } catch {
+      /* sem DOM */
+    }
+  }
+
+  // Derruba o canal com problema e abre outro (o realtime-js às vezes fica preso sem voltar sozinho)
+  function refazer() {
+    if (refazendo || fechado) return;
+    refazendo = setTimeout(() => {
+      refazendo = null;
+      if (fechado || conexao === 'ok') return;
+      const velho = canal;
+      canal = null; // o "CLOSED" do canal velho não conta mais
+      try {
+        cliente.removeChannel(velho);
+      } catch {
+        /* já tinha caído */
+      }
+      montarCanal();
+    }, 4000);
+  }
+
+  function montarCanal() {
+    const esse = cliente.channel(`sala:${codigo}`, {
+      config: { broadcast: { self: false }, presence: { key: eu.id } },
+    });
+    canal = esse;
+    const canalAtual = esse;
+    setTimeout(() => {
+      if (!fechado && canal === canalAtual && conexao !== 'ok') {
+        diagnostico(`sem resposta da sala em 10 s (último status: ${ultimoStatus})`);
+        refazer();
+      }
+    }, 10000);
+    esse.on('broadcast', { event: 'estado' }, ({ payload }) => {
+      if (fechado || !payload || payload.codigo !== codigo) return;
+      const { _t, ...novo } = payload;
+      if (!estado || maisNovo(novo, estado)) {
+        estado = novo;
+        if (_t) desvio = Date.now() - _t;
+        vazia = false;
+        ultimoHost = Date.now();
+        conferirVaga();
+        avisar();
+      } else if (souHost() && novo.hostId !== eu.id) {
+        publicar(); // alguém está com estado velho achando que é host: corrige
+      } else if (novo.hostId === estado.hostId) {
+        ultimoHost = Date.now();
+      }
+    });
+
+    esse.on('broadcast', { event: 'acao' }, ({ payload: acao }) => {
+      if (fechado || !souHost() || !acao) return;
+      const mudou = gravar(reduzir(estado, { ...acao, agora: Date.now() }));
+      if (!mudou && acao.tipo === 'entrar') publicar(); // quem voltou precisa receber o estado
+    });
+
+    esse.on('presence', { event: 'sync' }, () => {
+      if (fechado) return;
+      online = Object.keys(esse.presenceState());
       avisar();
-    } else if (souHost() && novo.hostId !== eu.id) {
-      publicar(); // alguém está com estado velho achando que é host: corrige
-    } else if (novo.hostId === estado.hostId) {
-      ultimoHost = Date.now();
-    }
-  });
+    });
 
-  canal.on('broadcast', { event: 'acao' }, ({ payload: acao }) => {
-    if (fechado || !souHost() || !acao) return;
-    const mudou = gravar(reduzir(estado, { ...acao, agora: Date.now() }));
-    if (!mudou && acao.tipo === 'entrar') publicar(); // quem voltou precisa receber o estado
-  });
+    esse.on('presence', { event: 'join' }, () => {
+      if (!fechado && souHost()) publicar();
+    });
 
-  canal.on('presence', { event: 'sync' }, () => {
-    if (fechado) return;
-    online = Object.keys(canal.presenceState());
-    avisar();
-  });
+    esse.subscribe((status, err) => {
+      if (fechado || esse !== canal) return;
+      ultimoStatus = status;
+      if (status === 'SUBSCRIBED') {
+        diagnostico(null);
+        conexao = 'ok';
+        inicio = Date.now();
+        ultimoHost = Date.now();
+        esse.track({ nome: eu.nome });
+        if (souHost()) publicar();
+        else pedirEntrada();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        conexao = 'reconectando';
+        diagnostico(`${status}${err && err.message ? ` — ${err.message}` : ''}`);
+        refazer();
+      }
+      avisar();
+    });
+  }
 
-  canal.on('presence', { event: 'join' }, () => {
-    if (!fechado && souHost()) publicar();
-  });
-
-  canal.subscribe((status) => {
-    if (fechado) return;
-    if (status === 'SUBSCRIBED') {
-      conexao = 'ok';
-      inicio = Date.now();
-      ultimoHost = Date.now();
-      canal.track({ nome: eu.nome });
-      if (souHost()) publicar();
-      else pedirEntrada();
-    } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-      conexao = 'reconectando';
-    }
-    avisar();
-  });
+  montarCanal();
 
   const relogio = setInterval(() => {
     const agora = Date.now();
@@ -213,10 +270,11 @@ export function conectarSala({ cliente, codigo, eu, criar, aoMudar }) {
 
   function fechar() {
     if (fechado) return;
+    diagnostico(null);
     fechado = true;
     clearInterval(relogio);
     clearInterval(cronometro);
-    cliente.removeChannel(canal);
+    if (canal) cliente.removeChannel(canal);
   }
 
   // Sair de verdade: avisa a sala, apaga o estado salvo e desconecta.
@@ -227,7 +285,8 @@ export function conectarSala({ cliente, codigo, eu, criar, aoMudar }) {
     clearInterval(relogio);
     clearInterval(cronometro);
     await new Promise((ok) => setTimeout(ok, 300)); // dá tempo da mensagem sair
-    cliente.removeChannel(canal);
+    diagnostico(null);
+    if (canal) cliente.removeChannel(canal);
   }
 
   avisar();
